@@ -1,4 +1,4 @@
-[package]
+﻿[package]
 name = "rewind"
 version.workspace = true
 edition.workspace = true
@@ -12,7 +12,19 @@ path = "src/main.rs"
 [dependencies]
 rewind-core = { workspace = true }
 rewind-capture = { workspace = true }
+rewind-mux = { workspace = true }
+rewind-audio = { workspace = true }
+rewind-nvenc = { workspace = true }
 anyhow = { workspace = true }
 log = { workspace = true }
 env_logger = { workspace = true }
 crossbeam-channel = { workspace = true }
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+] }
+egui = "0.31"
+
+

@@ -1,0 +1,164 @@
+//! The clip library: what is on disk, and what each file contains.
+
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use rewind_mux::demux::TrackKind;
+use rewind_mux::Mp4Reader;
+
+/// A clip on disk, described well enough to list without opening it again.
+#[derive(Debug, Clone)]
+pub struct ClipEntry {
+    pub path: PathBuf,
+    pub name: String,
+    pub bytes: u64,
+    pub modified: SystemTime,
+    /// Populated by reading the file's structure. `None` when it could not be
+    /// parsed, which is how an in-progress or corrupt file shows up.
+    pub details: Option<ClipDetails>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClipDetails {
+    pub duration_secs: f64,
+    pub width: u16,
+    pub height: u16,
+    pub frames: usize,
+    pub audio_tracks: Vec<String>,
+}
+
+impl ClipEntry {
+    pub fn size_text(&self) -> String {
+        let mb = self.bytes as f64 / 1_048_576.0;
+        if mb >= 1024.0 {
+            format!("{:.2} GB", mb / 1024.0)
+        } else {
+            format!("{mb:.1} MB")
+        }
+    }
+
+    pub fn duration_text(&self) -> String {
+        match &self.details {
+            Some(details) => format_duration(details.duration_secs),
+            None => "—".into(),
+        }
+    }
+}
+
+pub fn format_duration(seconds: f64) -> String {
+    let total = seconds.max(0.0).round() as u64;
+    let minutes = total / 60;
+    let secs = total % 60;
+    if minutes >= 60 {
+        format!("{}:{:02}:{:02}", minutes / 60, minutes % 60, secs)
+    } else {
+        format!("{minutes}:{secs:02}")
+    }
+}
+
+/// Lists the clips in `directory`, newest first.
+///
+/// Files that cannot be parsed are still listed, without details: a recording
+/// still being written should appear rather than silently vanish.
+pub fn scan(directory: &Path) -> Vec<ClipEntry> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+
+    let mut clips: Vec<ClipEntry> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+        })
+        .map(|entry| {
+            let path = entry.path();
+            let metadata = entry.metadata().ok();
+            ClipEntry {
+                name: path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                bytes: metadata.as_ref().map(|m| m.len()).unwrap_or(0),
+                modified: metadata
+                    .and_then(|m| m.modified().ok())
+                    .unwrap_or(SystemTime::UNIX_EPOCH),
+                details: read_details(&path),
+                path,
+            }
+        })
+        .collect();
+
+    clips.sort_by(|a, b| b.modified.cmp(&a.modified));
+    clips
+}
+
+fn read_details(path: &Path) -> Option<ClipDetails> {
+    let mut file = File::open(path).ok()?;
+    let reader = Mp4Reader::open(&mut file).ok()?;
+    let video = reader.video_track()?;
+
+    let (width, height) = match &video.kind {
+        TrackKind::Video { width, height, .. } => (*width, *height),
+        _ => (0, 0),
+    };
+
+    let audio_tracks = reader
+        .tracks
+        .iter()
+        .filter(|t| !t.is_video())
+        .map(|t| {
+            if t.name.is_empty() {
+                "Audio".to_string()
+            } else {
+                t.name.clone()
+            }
+        })
+        .collect();
+
+    Some(ClipDetails {
+        duration_secs: reader.duration_seconds(),
+        width,
+        height,
+        frames: video.samples.len(),
+        audio_tracks,
+    })
+}
+
+/// Opens the containing folder with the file selected.
+pub fn reveal_in_explorer(path: &Path) {
+    let _ = std::process::Command::new("explorer")
+        .arg("/select,")
+        .arg(path)
+        .spawn();
+}
+
+/// Hands the clip to whatever the system uses to play MP4s.
+pub fn open_externally(path: &Path) {
+    // `start` is a shell builtin, so it needs a shell; the empty title argument
+    // is what stops a quoted path being taken as the window title.
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &path.to_string_lossy()])
+        .spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durations_are_formatted_as_clock_time() {
+        assert_eq!(format_duration(0.0), "0:00");
+        assert_eq!(format_duration(9.4), "0:09");
+        assert_eq!(format_duration(75.0), "1:15");
+        assert_eq!(format_duration(3725.0), "1:02:05");
+    }
+
+    #[test]
+    fn scanning_a_missing_directory_yields_nothing() {
+        assert!(scan(Path::new("this-directory-does-not-exist")).is_empty());
+    }
+}

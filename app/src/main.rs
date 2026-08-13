@@ -1,5 +1,7 @@
 //! Rewind: a replay buffer and nothing else.
 
+mod ui;
+
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -43,6 +45,13 @@ fn main() -> Result<()> {
 
     let config = Config::load_or_create(&config_path)
         .with_context(|| format!("could not load {}", config_path.display()))?;
+
+    // The window is the default; --headless keeps the original console mode for
+    // running it minimised, from a script, or on a machine with no desktop
+    // session to spare.
+    if !args.iter().any(|a| a == "--headless") {
+        return ui::run(config, config_path);
+    }
 
     let hotkeys = HotkeyManager::new(vec![
         (config.hotkeys.save_clip.to_binding()?, Action::SaveClip),
@@ -247,7 +256,8 @@ fn print_help() {
         "rewind — a replay buffer and nothing else
 
 usage:
-  rewind [--config <path>]   run the replay buffer
+  rewind [--config <path>]   open the window
+  rewind --headless          run the replay buffer with no window
   rewind --list              list capturable displays and windows
   rewind --recover           mux any recording interrupted by a crash
   rewind --trim <in> <out> <start> <end>
