@@ -22,9 +22,14 @@ pub struct ClipEntry {
 #[derive(Debug, Clone)]
 pub struct ClipDetails {
     pub duration_secs: f64,
+    /// Kept even though only the editor's frame-rate estimate reads it: these
+    /// are what the gallery would show if it ever listed more than duration.
+    #[allow(dead_code)]
     pub width: u16,
+    #[allow(dead_code)]
     pub height: u16,
     pub frames: usize,
+    #[allow(dead_code)]
     pub audio_tracks: Vec<String>,
 }
 

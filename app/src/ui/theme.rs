@@ -39,6 +39,15 @@ pub const DIVIDER: Color32 = Color32::from_rgb(0x2C, 0x31, 0x38);
 /// Background behind the header strip at the top of the panel.
 pub const HEADER: Color32 = Color32::from_rgb(0x22, 0x25, 0x2B);
 
+/// Editor timeline.
+pub const TIMELINE_BG: Color32 = Color32::from_rgb(0x11, 0x13, 0x17);
+/// Keyframe ticks: faint, because they are guidance rather than content, but
+/// visible, because they are the only places a cut can land.
+pub const TIMELINE_KEYFRAME: Color32 = Color32::from_rgb(0x4A, 0x53, 0x60);
+pub const SEGMENT_KEEP: Color32 = Color32::from_rgb(0x2C, 0x6E, 0x49);
+pub const SEGMENT_REMOVE: Color32 = Color32::from_rgb(0x7A, 0x33, 0x33);
+pub const PLAYHEAD: Color32 = Color32::from_rgb(0xF5, 0xC2, 0x4D);
+
 pub const GOOD: Color32 = Color32::from_rgb(0x63, 0xC9, 0x86);
 pub const WARN: Color32 = Color32::from_rgb(0xE0, 0xB0, 0x50);
 pub const BAD: Color32 = Color32::from_rgb(0xE8, 0x6B, 0x6B);

@@ -110,6 +110,17 @@ impl FrameDecoder {
         (self.width, self.height)
     }
 
+    /// Decodes the next frame in sequence.
+    ///
+    /// Playback uses this rather than seeking per frame: a seek costs a jump
+    /// back to the previous keyframe and a decode forward from there, which is
+    /// far more work than simply continuing.
+    ///
+    /// Returns `None` at the end of the clip.
+    pub fn next(&mut self) -> Result<Option<PreviewFrame>> {
+        self.read_next()
+    }
+
     /// Decodes the frame at or after `seconds`.
     pub fn frame_at(&mut self, seconds: f64) -> Result<PreviewFrame> {
         self.seek(seconds)?;

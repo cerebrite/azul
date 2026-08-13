@@ -5,14 +5,15 @@
 //! busy laying out a long clip list, frames keep being captured.
 
 mod clips;
+mod editor;
 mod keybind;
 mod panel;
+mod player;
 mod settings;
 mod theme;
 mod thumbs;
 mod toast;
 mod tray;
-mod trim;
 mod window;
 
 use std::path::PathBuf;
@@ -24,14 +25,15 @@ use rewind_core::hotkey::Action;
 use rewind_core::{Config, Event, HotkeyManager, Recorder, Stats};
 
 use clips::ClipEntry;
+use editor::EditorState;
 use tray::{Tray, TrayCommand};
-use trim::TrimState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum View {
     /// The list of everything you can do, which is what opens.
     Home,
     Gallery,
+    Editor,
     Settings,
     Statistics,
 }
@@ -41,9 +43,17 @@ impl View {
         match self {
             View::Home => "rewind",
             View::Gallery => "Gallery",
+            View::Editor => "Edit clip",
             View::Settings => "Settings",
             View::Statistics => "Statistics",
         }
+    }
+
+    /// The editor needs a real window: a strip down the side of the screen is
+    /// the wrong shape for a video and a timeline. Everything else is the
+    /// overlay.
+    fn is_overlay(self) -> bool {
+        self != View::Editor
     }
 }
 
@@ -63,7 +73,15 @@ pub struct RewindApp {
     clips: Vec<ClipEntry>,
     selected_clip: Option<usize>,
     last_scan: Instant,
-    trim: TrimState,
+    editor: EditorState,
+    /// How far the overlay has slid in, 0 to 1.
+    slide: f32,
+    /// Whether the overlay is meant to be out. The slide chases this rather
+    /// than chasing the window's own position.
+    overlay_shown: bool,
+    /// Set while the window is configured as an overlay, so the style is only
+    /// changed when it actually needs to change.
+    is_overlay: bool,
 
     settings_draft: Config,
     settings_dirty: bool,
@@ -119,7 +137,12 @@ impl RewindApp {
             recording: false,
             selected_clip: None,
             last_scan: Instant::now(),
-            trim: TrimState::default(),
+            editor: EditorState::default(),
+            slide: 0.0,
+            // The overlay is out when the application starts, so there is
+            // something to see on a first run.
+            overlay_shown: true,
+            is_overlay: false,
             settings_dirty: false,
             show_advanced: false,
             settings_cache: settings::SettingsCache::default(),
@@ -256,20 +279,14 @@ impl RewindApp {
     }
 
     /// Handles the notification area, and reports whether to quit.
-    fn pump_tray(&mut self, ctx: &egui::Context) -> bool {
+    fn pump_tray(&mut self, _ctx: &egui::Context) -> bool {
         let Some(tray) = &self.tray else {
             return false;
         };
 
         for command in tray.poll() {
             match command {
-                TrayCommand::Show => {
-                    if let Some(hwnd) = self.hwnd.or_else(window::find_main_window) {
-                        self.hwnd = Some(hwnd);
-                        window::restore(hwnd);
-                    }
-                    ctx.request_repaint();
-                }
+                TrayCommand::Show => self.open_requested = true,
                 TrayCommand::SaveClip => {
                     if let Some(recorder) = &self.recorder {
                         recorder.save_clip();
@@ -323,6 +340,10 @@ impl eframe::App for RewindApp {
         // the application.
         if self.hwnd.is_none() {
             self.hwnd = window::find_main_window();
+            match self.hwnd {
+                Some(hwnd) => log::info!("window handle {:?}", hwnd.0),
+                None => log::warn!("could not find this process's window"),
+            }
         }
 
         self.pump_events();
@@ -337,25 +358,25 @@ impl eframe::App for RewindApp {
             self.show_window(ctx);
         }
 
-        // Closing the window parks it instead: a replay buffer is only useful
-        // while it is running, and the tray menu is where quitting lives.
+        // Closing parks the window rather than quitting: a replay buffer is
+        // only useful while it is running, and the tray menu is where quitting
+        // lives.
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.tray.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if let Some(hwnd) = self.hwnd {
-                window::hide(hwnd);
-            }
-            self.note(
-                "Still running in the notification area. Right-click the icon to quit.",
-                false,
-            );
+            self.dismiss();
         }
 
-        // Parked off-screen there is nothing to draw, but the loop still has to
-        // turn over so hotkeys, the tray and notifications keep working.
-        let parked = self.hwnd.is_some_and(window::is_hidden);
-        if parked {
-            ctx.request_repaint_after(Duration::from_millis(120));
+        // Pressing Escape puts the overlay away, which is what every overlay
+        // does and what a hand already on the keyboard expects.
+        if self.view.is_overlay()
+            && self.slide > 0.0
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && self.key_capture.active.is_none()
+        {
+            self.dismiss();
         }
+
+        self.layout_window(ctx);
 
         // A pending save has a countdown to run down, and the hotkey capture
         // needs frames to read the keypress on.
@@ -448,6 +469,7 @@ impl eframe::App for RewindApp {
                     self.home_view(ui);
                 }
                 View::Gallery => self.gallery_view(ui),
+                View::Editor => self.editor_view(ui),
                 View::Settings => self.settings_view(ui),
                 View::Statistics => self.statistics_view(ui),
             }
@@ -702,11 +724,95 @@ impl RewindApp {
 
         if response.clicked() {
             self.selected_clip = Some(index);
-            self.trim = TrimState::for_clip(&self.clips[index]);
-            self.view = View::Gallery;
+            self.view = View::Editor;
         }
 
         ui.add_space(6.0);
+    }
+
+    /// Puts the overlay away, without quitting.
+    fn dismiss(&mut self) {
+        self.view = View::Home;
+        self.editor.player.pause();
+        self.overlay_shown = false;
+    }
+
+    /// Keeps the window in the right shape and place for the current view, and
+    /// runs the slide.
+    fn layout_window(&mut self, ctx: &egui::Context) {
+        let Some(hwnd) = self.hwnd else {
+            return;
+        };
+
+        let wants_overlay = self.view.is_overlay();
+        if wants_overlay != self.is_overlay {
+            let screen = window::screen_size();
+            if wants_overlay {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                    egui::WindowLevel::AlwaysOnTop,
+                ));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                    window::OVERLAY_WIDTH as f32,
+                    screen.1 as f32,
+                )));
+            } else {
+                // The editor gets an ordinary window: a strip down the side is
+                // the wrong shape for a video and a timeline, and an editor
+                // that covers everything else would be a nuisance.
+                const EDITOR: (f32, f32) = (1180.0, 760.0);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(true));
+                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
+                    egui::WindowLevel::Normal,
+                ));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                    EDITOR.0, EDITOR.1,
+                )));
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
+                    (screen.0 as f32 - EDITOR.0) / 2.0,
+                    (screen.1 as f32 - EDITOR.1) / 2.0,
+                )));
+            }
+            self.is_overlay = wants_overlay;
+        }
+
+        if !wants_overlay {
+            return;
+        }
+
+        // Ease towards the target, which reads as a slide rather than a jump.
+        // The target comes from what was asked for, not from where the window
+        // currently is: asking the window would make the two chase each other.
+        let target = if self.overlay_shown { 1.0 } else { 0.0 };
+        if (self.slide - target).abs() > 0.001 {
+            self.slide += (target - self.slide) * 0.35;
+            if (self.slide - target).abs() < 0.01 {
+                self.slide = target;
+            }
+            ctx.request_repaint();
+        }
+
+        // Only the position moves; the size was set when the window was built
+        // and never changes, which keeps the windowing layer from undoing it.
+        let screen = window::screen_size();
+
+        if self.slide > 0.0 {
+            let hidden_x = screen.0 as f32;
+            let shown_x = (screen.0 - window::OVERLAY_WIDTH) as f32;
+            let x = hidden_x - (hidden_x - shown_x) * self.slide;
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, 0.0)));
+        } else {
+            // Fully out of the way, so park it: off-screen and off the taskbar,
+            // but still a live window, which is what keeps hotkeys and
+            // notifications working.
+            window::hide(hwnd);
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
+                -32000.0, -32000.0,
+            )));
+            ctx.request_repaint_after(Duration::from_millis(120));
+        }
     }
 
     fn gallery_view(&mut self, ui: &mut egui::Ui) {
@@ -726,47 +832,87 @@ impl RewindApp {
             return;
         }
 
-        egui::SidePanel::left("clip_list")
-            .resizable(true)
-            .default_width(300.0)
-            .show_inside(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for index in 0..self.clips.len() {
-                        let selected = self.selected_clip == Some(index);
-                        let clip = &self.clips[index];
-                        let label = format!(
-                            "{}\n{} · {}",
-                            clip.name,
-                            clip.duration_text(),
-                            clip.size_text()
-                        );
-                        if ui.selectable_label(selected, label).clicked() {
-                            self.selected_clip = Some(index);
-                            self.trim = TrimState::for_clip(&self.clips[index]);
-                        }
-                    }
-                });
-            });
+        // A vertical list of thumbnails, which fits the overlay's width and
+        // makes clips recognisable without reading filenames.
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for index in 0..self.clips.len() {
+                if self.clip_card(ui, index) {
+                    self.selected_clip = Some(index);
+                    self.view = View::Editor;
+                }
+            }
+        });
+    }
 
+    /// One entry in the gallery. Returns true when it was clicked.
+    fn clip_card(&mut self, ui: &mut egui::Ui, index: usize) -> bool {
+        let height = 84.0;
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), height),
+            egui::Sense::click(),
+        );
+
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, egui::CornerRadius::same(6), theme::ROW_HOVER);
+        }
+
+        let thumb = egui::Rect::from_min_size(
+            rect.min + egui::vec2(6.0, 6.0),
+            egui::vec2(124.0, height - 12.0),
+        );
+        let path = self.clips[index].path.clone();
+        match self.thumbnails.get(ui.ctx(), &path) {
+            Some(texture) => ui.painter().image(
+                texture.id(),
+                thumb,
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            ),
+            None => ui
+                .painter()
+                .rect_filled(thumb, egui::CornerRadius::same(4), theme::TIMELINE_BG),
+        };
+
+        let clip = &self.clips[index];
+        let text_left = thumb.max.x + 12.0;
+        ui.painter().text(
+            egui::pos2(text_left, rect.center().y - 11.0),
+            egui::Align2::LEFT_CENTER,
+            &clip.name,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+            theme::TEXT_PRIMARY,
+        );
+        ui.painter().text(
+            egui::pos2(text_left, rect.center().y + 10.0),
+            egui::Align2::LEFT_CENTER,
+            format!("{} · {}", clip.duration_text(), clip.size_text()),
+            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+            theme::TEXT_SECONDARY,
+        );
+
+        response.clicked()
+    }
+
+    fn editor_view(&mut self, ui: &mut egui::Ui) {
         let Some(index) = self.selected_clip else {
             ui.centered_and_justified(|ui| {
-                ui.label("Select a clip to trim it.");
+                ui.label("Select a clip from the gallery.");
             });
             return;
         };
         let clip = self.clips[index].clone();
 
-        let outcome = trim::show(ui, &clip, &mut self.trim);
+        let outcome = editor::show(ui, &clip, &mut self.editor);
         match outcome {
-            trim::Outcome::None => {}
-            trim::Outcome::Exported(message) => {
+            editor::Outcome::None => {}
+            editor::Outcome::Exported(message) => {
                 self.note(message.clone(), false);
                 self.toasts.show(toast::Kind::Saved, "Clip exported", message);
                 self.refresh_clips();
             }
-            trim::Outcome::Failed(message) => self.note(message, true),
-            trim::Outcome::Play => clips::open_externally(&clip.path),
-            trim::Outcome::Reveal => clips::reveal_in_explorer(&clip.path),
+            editor::Outcome::Failed(message) => self.note(message, true),
+            editor::Outcome::Reveal => clips::reveal_in_explorer(&clip.path),
         }
     }
 
@@ -955,6 +1101,7 @@ impl RewindApp {
     /// Brings the window back from wherever it was: parked, minimised, or
     /// simply behind whatever is being played.
     fn show_window(&mut self, ctx: &egui::Context) {
+        self.overlay_shown = true;
         if let Some(hwnd) = self.hwnd.or_else(window::find_main_window) {
             self.hwnd = Some(hwnd);
             window::restore(hwnd);
@@ -967,12 +1114,24 @@ impl RewindApp {
 
 /// Opens the window.
 pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
+    // The overlay is built as an overlay from the start rather than converted
+    // into one afterwards. Asking the windowing layer for the shape up front is
+    // the only way it sticks: set later, it gets undone on the next resize.
+    let (screen_width, screen_height) = window::screen_size();
+
     let options = eframe::NativeOptions {
+        // Geometry is decided here and by the slide, so a remembered one would
+        // only fight it.
+        persist_window: false,
         viewport: egui::ViewportBuilder::default()
-            // A tall, narrow panel, like the overlay it is modelled on. Wide
-            // enough for the gallery strip, narrow enough to sit beside a game.
-            .with_inner_size([560.0, 760.0])
-            .with_min_inner_size([520.0, 560.0])
+            // A tall, narrow panel down the right-hand edge, like the overlay
+            // it is modelled on.
+            .with_inner_size([window::OVERLAY_WIDTH as f32, screen_height as f32])
+            .with_position([(screen_width - window::OVERLAY_WIDTH) as f32, 0.0])
+            .with_decorations(false)
+            .with_always_on_top()
+            .with_resizable(false)
+            .with_taskbar(false)
             .with_title("rewind"),
         ..Default::default()
     };
