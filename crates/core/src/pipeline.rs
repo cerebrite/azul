@@ -1,0 +1,389 @@
+//! The capture thread: everything that has to happen on a steady clock.
+//!
+//! Capture, conversion, encoding and buffering all run on one thread so there
+//! is no cross-thread handoff per frame and no lock contention on the D3D
+//! context. Commands arrive over a channel and are handled between frames.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime};
+
+use anyhow::{bail, Context, Result};
+use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
+use rewind_capture::{targets, CaptureOptions, CaptureTarget, Capturer, D3dDevice, Nv12Converter};
+use rewind_nvenc::{Encoder, EncoderConfig};
+
+use crate::clip::{self, ClipInfo, VideoInfo};
+use crate::config::Config;
+use crate::ring::{PacketRing, StoredPacket};
+
+#[derive(Debug, Clone)]
+pub enum Command {
+    /// Write the buffered content to disk.
+    SaveClip,
+    Stop,
+}
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    Started {
+        width: u32,
+        height: u32,
+        fps: f64,
+    },
+    ClipSaved(ClipInfo),
+    /// Emitted about once a second so a UI can show buffer health without
+    /// polling.
+    Stats(Stats),
+    Failed(String),
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Stats {
+    pub buffered_secs: f64,
+    pub buffered_bytes: usize,
+    pub encoded_frames: u64,
+    /// Frames the pipeline had to repeat because nothing on screen changed.
+    /// High values are normal on a static desktop, not a problem.
+    pub duplicated_frames: u64,
+    /// Frames the compositor produced that were superseded before pickup.
+    pub dropped_frames: u64,
+    pub bitrate_mbps: f64,
+}
+
+/// Handle to a running capture thread.
+pub struct Recorder {
+    commands: Sender<Command>,
+    pub events: Receiver<Event>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Recorder {
+    /// Starts capturing. Returns once the pipeline is running or has failed.
+    pub fn start(config: Config) -> Result<Self> {
+        let (commands, command_rx) = unbounded();
+        let (events, event_rx) = unbounded();
+        let (ready, ready_rx) = bounded(1);
+
+        let handle = thread::Builder::new()
+            .name("rewind-capture".into())
+            .spawn(move || {
+                if let Err(e) = run(config, command_rx, events.clone(), ready) {
+                    log::error!("capture pipeline stopped: {e:#}");
+                    let _ = events.send(Event::Failed(format!("{e:#}")));
+                }
+                let _ = events.send(Event::Stopped);
+            })?;
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return Err(e),
+            Err(_) => bail!("capture thread stopped before it started"),
+        }
+
+        Ok(Self {
+            commands,
+            events: event_rx,
+            handle: Some(handle),
+        })
+    }
+
+    pub fn save_clip(&self) {
+        let _ = self.commands.send(Command::SaveClip);
+    }
+
+    pub fn stop(&mut self) {
+        let _ = self.commands.send(Command::Stop);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn run(
+    config: Config,
+    commands: Receiver<Command>,
+    events: Sender<Event>,
+    ready: Sender<Result<()>>,
+) -> Result<()> {
+    let outcome = setup(&config);
+    let mut pipeline = match outcome {
+        Ok(p) => {
+            let _ = ready.send(Ok(()));
+            p
+        }
+        Err(e) => {
+            let _ = ready.send(Err(anyhow::anyhow!("{e:#}")));
+            return Ok(());
+        }
+    };
+
+    let _ = events.send(Event::Started {
+        width: pipeline.encoder_config.width,
+        height: pipeline.encoder_config.height,
+        fps: pipeline.encoder_config.fps(),
+    });
+
+    let frame_interval = Duration::from_secs_f64(1.0 / pipeline.encoder_config.fps());
+    let mut next_tick = Instant::now();
+    let mut last_stats = Instant::now();
+    let mut bytes_since_stats = 0usize;
+
+    loop {
+        match commands.try_recv() {
+            Ok(Command::SaveClip) => match pipeline.save_clip(&config) {
+                Ok(info) => {
+                    log::info!(
+                        "saved {} ({:.1}s, {:.1} MB)",
+                        info.path.display(),
+                        info.duration_secs,
+                        info.bytes as f64 / 1_048_576.0
+                    );
+                    let _ = events.send(Event::ClipSaved(info));
+                }
+                Err(e) => {
+                    log::error!("could not save clip: {e:#}");
+                    let _ = events.send(Event::Failed(format!("{e:#}")));
+                }
+            },
+            Ok(Command::Stop) => break,
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => break,
+        }
+
+        next_tick += frame_interval;
+        bytes_since_stats += pipeline.tick()?;
+
+        let now = Instant::now();
+        if now.duration_since(last_stats) >= Duration::from_secs(1) {
+            let elapsed = now.duration_since(last_stats).as_secs_f64();
+            let _ = events.send(Event::Stats(Stats {
+                buffered_secs: pipeline.ring.duration_secs(),
+                buffered_bytes: pipeline.ring.bytes(),
+                encoded_frames: pipeline.encoded_frames,
+                duplicated_frames: pipeline.duplicated_frames,
+                dropped_frames: pipeline.capturer.dropped_frames(),
+                bitrate_mbps: bytes_since_stats as f64 * 8.0 / elapsed / 1_000_000.0,
+            }));
+            bytes_since_stats = 0;
+            last_stats = now;
+        }
+
+        // If encoding overran the frame interval, skip the sleep and let the
+        // next tick catch up rather than accumulating drift.
+        let now = Instant::now();
+        if next_tick > now {
+            thread::sleep(next_tick - now);
+        } else {
+            next_tick = now;
+        }
+    }
+
+    // Flushing releases anything the encoder is still holding; those packets
+    // belong in the buffer in case a clip is saved on the way out.
+    for packet in pipeline.encoder.finish()? {
+        pipeline.ring.push(StoredPacket {
+            data: packet.data,
+            pts: packet.pts,
+            dts: packet.dts,
+            is_keyframe: packet.is_keyframe,
+        });
+    }
+
+    Ok(())
+}
+
+struct Pipeline {
+    device: Arc<D3dDevice>,
+    capturer: Capturer,
+    converter: Nv12Converter,
+    encoder: Encoder,
+    ring: PacketRing,
+    encoder_config: EncoderConfig,
+    last_surface: Option<usize>,
+    frame_index: i64,
+    encoded_frames: u64,
+    duplicated_frames: u64,
+}
+
+impl Pipeline {
+    /// Captures, converts and encodes one frame. Returns the bytes produced.
+    fn tick(&mut self) -> Result<usize> {
+        // A resized window or a resolution change invalidates the frame pool.
+        // The encoder is fixed at its initial size, so the converter crops or
+        // pads rather than the pipeline restarting mid-buffer.
+        self.capturer.reconcile_size()?;
+
+        let surface = match self.capturer.take_frame()? {
+            Some(frame) => Some(self.converter.convert(&self.device, &frame.texture)?),
+            None => {
+                self.duplicated_frames += 1;
+                self.last_surface
+            }
+        };
+
+        let Some(surface) = surface else {
+            // Nothing captured yet. Not an error: the first frame can take a
+            // moment to arrive on a static screen.
+            return Ok(0);
+        };
+        self.last_surface = Some(surface);
+
+        let mut bytes = 0;
+        for packet in self.encoder.encode(surface, self.frame_index, false)? {
+            bytes += packet.data.len();
+            self.ring.push(StoredPacket {
+                data: packet.data,
+                pts: packet.pts,
+                dts: packet.dts,
+                is_keyframe: packet.is_keyframe,
+            });
+        }
+
+        self.frame_index += 1;
+        self.encoded_frames += 1;
+        Ok(bytes)
+    }
+
+    fn save_clip(&mut self, config: &Config) -> Result<ClipInfo> {
+        let packets = self.ring.snapshot(config.buffer.clip_secs);
+        if packets.is_empty() {
+            bail!("the replay buffer is empty");
+        }
+
+        let name = clip::timestamped_name(&config.output.clip_prefix, SystemTime::now());
+        let path: PathBuf = config.output.directory.join(name);
+
+        clip::write_clip(
+            &path,
+            &packets,
+            VideoInfo {
+                codec: self.encoder_config.codec,
+                width: self.encoder_config.width as u16,
+                height: self.encoder_config.height as u16,
+                // Timestamps are frame indices, so one tick is one frame.
+                timescale: self.encoder_config.fps_numerator,
+            },
+        )
+    }
+}
+
+fn setup(config: &Config) -> Result<Pipeline> {
+    if !rewind_capture::is_supported() {
+        bail!("Windows Graphics Capture is not available on this system");
+    }
+
+    let (target, source_width, source_height) = resolve_target(config)?;
+
+    let device = Arc::new(D3dDevice::new()?);
+    let capturer = Capturer::new(
+        device.clone(),
+        target,
+        CaptureOptions {
+            capture_cursor: config.capture.capture_cursor,
+            show_border: config.capture.show_border,
+            buffer_count: 2,
+        },
+    )?;
+
+    let encoder_config = config.encoder_config(source_width, source_height);
+    let converter = Nv12Converter::new(
+        &device,
+        encoder_config.width,
+        encoder_config.height,
+        config.color_settings(),
+        encoder_config.required_input_surfaces(),
+    )?;
+
+    let textures: Vec<_> = converter
+        .surfaces()
+        .iter()
+        .map(|s| s.texture.clone())
+        .collect();
+    let encoder = Encoder::new(&device.device, encoder_config, &textures)?;
+
+    let ring = PacketRing::new(
+        encoder_config.fps_numerator,
+        config.buffer.length_secs,
+        config.memory_limit_bytes(),
+    );
+
+    Ok(Pipeline {
+        device,
+        capturer,
+        converter,
+        encoder,
+        ring,
+        encoder_config,
+        last_surface: None,
+        frame_index: 0,
+        encoded_frames: 0,
+        duplicated_frames: 0,
+    })
+}
+
+/// Works out what to capture, preferring an explicitly named window, then a
+/// named display, then the primary display.
+fn resolve_target(config: &Config) -> Result<(CaptureTarget, u32, u32)> {
+    if !config.capture.window_title.is_empty() {
+        let needle = config.capture.window_title.to_lowercase();
+        let window = targets::windows()
+            .into_iter()
+            .find(|w| w.title.to_lowercase().contains(&needle))
+            .with_context(|| {
+                format!("no visible window matching '{}'", config.capture.window_title)
+            })?;
+        log::info!("capturing window '{}'", window.title);
+        // The window's size is only known once the capture item exists, so the
+        // primary display's size is used as an upper bound for setup.
+        let monitors = targets::monitors();
+        let bounds = monitors
+            .first()
+            .map(|m| (m.width, m.height))
+            .unwrap_or((1920, 1080));
+        return Ok((window.target(), bounds.0, bounds.1));
+    }
+
+    let monitors = targets::monitors();
+    if monitors.is_empty() {
+        bail!("no displays found");
+    }
+
+    let monitor = if config.capture.monitor.is_empty() {
+        monitors
+            .iter()
+            .find(|m| m.is_primary)
+            .unwrap_or(&monitors[0])
+    } else {
+        monitors
+            .iter()
+            .find(|m| m.device_name.eq_ignore_ascii_case(&config.capture.monitor))
+            .with_context(|| {
+                format!(
+                    "no display named '{}'; available: {}",
+                    config.capture.monitor,
+                    monitors
+                        .iter()
+                        .map(|m| m.device_name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })?
+    };
+
+    log::info!(
+        "capturing display {} ({}x{})",
+        monitor.device_name,
+        monitor.width,
+        monitor.height
+    );
+    Ok((monitor.target(), monitor.width, monitor.height))
+}

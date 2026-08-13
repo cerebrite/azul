@@ -1,1 +1,139 @@
-﻿fn main() {}
+//! Rewind: a replay buffer and nothing else.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use crossbeam_channel::select;
+use rewind_core::config::default_config_path;
+use rewind_core::hotkey::Action;
+use rewind_core::{Config, Event, HotkeyManager, Recorder};
+
+fn main() -> Result<()> {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+        .format_timestamp_secs()
+        .init();
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        print_help();
+        return Ok(());
+    }
+
+    if args.iter().any(|a| a == "--list") {
+        list_targets();
+        return Ok(());
+    }
+
+    let config_path = args
+        .iter()
+        .position(|a| a == "--config")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from)
+        .unwrap_or_else(default_config_path);
+
+    let config = Config::load_or_create(&config_path)
+        .with_context(|| format!("could not load {}", config_path.display()))?;
+
+    let save_binding = config.hotkeys.save_clip.to_binding()?;
+    let hotkeys = HotkeyManager::new(vec![(save_binding, Action::SaveClip)])?;
+
+    let clip_secs = config.buffer.clip_secs;
+    let buffer_secs = config.buffer.length_secs;
+    let output = config.output.directory.clone();
+    let save_key = describe(&config.hotkeys.save_clip);
+
+    let recorder = Recorder::start(config)?;
+
+    println!("config:  {}", config_path.display());
+    println!("clips:   {}", output.display());
+    println!("buffer:  {buffer_secs:.0}s held, {clip_secs:.0}s saved");
+    println!("hotkey:  {save_key} saves a clip");
+    println!("Ctrl+C to quit.\n");
+
+    loop {
+        select! {
+            recv(hotkeys.events) -> action => match action {
+                Ok(Action::SaveClip) => recorder.save_clip(),
+                Ok(Action::ToggleRecording) => {}
+                Err(_) => break,
+            },
+            recv(recorder.events) -> event => match event {
+                Ok(Event::Started { width, height, fps }) => {
+                    println!("capturing {width}x{height} @ {fps:.0} fps");
+                }
+                Ok(Event::ClipSaved(info)) => {
+                    println!(
+                        "saved {} — {:.1}s, {:.1} MB",
+                        info.path.display(),
+                        info.duration_secs,
+                        info.bytes as f64 / 1_048_576.0
+                    );
+                }
+                Ok(Event::Stats(stats)) => {
+                    log::debug!(
+                        "buffered {:.0}s / {:.0} MB, {:.1} Mb/s, {} duplicated, {} dropped",
+                        stats.buffered_secs,
+                        stats.buffered_bytes as f64 / 1_048_576.0,
+                        stats.bitrate_mbps,
+                        stats.duplicated_frames,
+                        stats.dropped_frames
+                    );
+                }
+                Ok(Event::Failed(message)) => eprintln!("error: {message}"),
+                Ok(Event::Stopped) | Err(_) => break,
+            },
+        }
+    }
+
+    Ok(())
+}
+
+fn describe(binding: &rewind_core::config::HotkeyBinding) -> String {
+    let mut parts = Vec::new();
+    if binding.ctrl {
+        parts.push("Ctrl");
+    }
+    if binding.alt {
+        parts.push("Alt");
+    }
+    if binding.shift {
+        parts.push("Shift");
+    }
+    if binding.win {
+        parts.push("Win");
+    }
+    parts.push(&binding.key);
+    parts.join("+")
+}
+
+fn list_targets() {
+    println!("displays:");
+    for monitor in rewind_capture::targets::monitors() {
+        println!(
+            "  {:<16} {}x{}{}",
+            monitor.device_name,
+            monitor.width,
+            monitor.height,
+            if monitor.is_primary { "  (primary)" } else { "" }
+        );
+    }
+
+    println!("\nwindows:");
+    for window in rewind_capture::targets::windows() {
+        println!("  {}", window.title);
+    }
+}
+
+fn print_help() {
+    println!(
+        "rewind — a replay buffer and nothing else
+
+usage:
+  rewind [--config <path>]   run the replay buffer
+  rewind --list              list capturable displays and windows
+  rewind --help              show this
+
+The configuration file is written with defaults on first run and documents
+every setting through its field names."
+    );
+}
