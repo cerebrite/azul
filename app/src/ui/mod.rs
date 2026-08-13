@@ -114,8 +114,8 @@ impl RewindApp {
 
         // Hotkeys and pipeline events are only read when a frame is drawn, so
         // the loop is nudged whenever one arrives. That alone is not enough
-        // when the window is away — see `window` for why it is parked rather
-        // than hidden — but it keeps the response immediate rather than waiting
+        // when the window is away, see `window` for why it is parked rather
+        // than hidden, but it keeps the response immediate rather than waiting
         // for the next timed repaint.
         if let Some(hotkeys) = &hotkeys {
             wake_on(ctx.clone(), hotkeys.events.clone(), "rewind-hotkey-wake");
@@ -209,7 +209,7 @@ impl RewindApp {
                         self.toasts.show(
                             toast::Kind::Saved,
                             format!("Clipped the last {:.0} seconds", info.duration_secs),
-                            format!("{name} · {:.0} MB", info.bytes as f64 / 1_048_576.0),
+                            format!("{name} - {:.0} MB", info.bytes as f64 / 1_048_576.0),
                         );
                         messages.push((format!("Saved {name} ({:.1}s)", info.duration_secs), false));
                         rescan = true;
@@ -230,7 +230,7 @@ impl RewindApp {
                         self.recording = false;
                         self.toasts.show(
                             toast::Kind::Saved,
-                            format!("Recording saved · {:.0}s", info.duration_secs),
+                            format!("Recording saved - {:.0}s", info.duration_secs),
                             format!("{:.0} MB", info.bytes as f64 / 1_048_576.0),
                         );
                         messages.push((
@@ -244,7 +244,7 @@ impl RewindApp {
                         self.pending_since = Instant::now();
                         self.toasts.show(
                             toast::Kind::Pending,
-                            "Clipping…",
+                            "Clipping...",
                             format!("Capturing {seconds_remaining:.0}s more, then saving"),
                         );
                         messages.push((
@@ -349,9 +349,7 @@ impl eframe::App for RewindApp {
         self.pump_events();
 
         if self.pump_tray(ctx) {
-            self.quitting = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
+            self.quit();
         }
 
         if std::mem::take(&mut self.open_requested) {
@@ -406,7 +404,7 @@ impl eframe::App for RewindApp {
                     ui.add_space(16.0);
 
                     // Anything but home gets a way back, in place of tabs.
-                    if self.view != View::Home && ui.button("‹  Back").clicked() {
+                    if self.view != View::Home && ui.button("Back").clicked() {
                         self.view = View::Home;
                     }
 
@@ -423,14 +421,14 @@ impl eframe::App for RewindApp {
                             let elapsed = self.stats.recording_secs.unwrap_or(0.0);
                             ui.colored_label(
                                 theme::BAD,
-                                format!("● REC {}", clips::format_duration(elapsed)),
+                                format!("REC {}", clips::format_duration(elapsed)),
                             );
                         } else if self.stats.buffer_paused {
-                            ui.colored_label(theme::WARN, "● paused");
+                            ui.colored_label(theme::WARN, "paused");
                         } else if self.recorder.is_some() {
-                            ui.colored_label(theme::GOOD, "● capturing");
+                            ui.colored_label(theme::GOOD, "capturing");
                         } else {
-                            ui.colored_label(theme::BAD, "● stopped");
+                            ui.colored_label(theme::BAD, "stopped");
                         }
                     });
                 });
@@ -497,11 +495,11 @@ impl RewindApp {
         // Recording.
         let recording_state = if self.recording {
             format!(
-                "{} — recording",
+                "{}, recording",
                 clips::format_duration(self.stats.recording_secs.unwrap_or(0.0))
             )
         } else {
-            format!("{} — start", keybind::describe(&self.config.hotkeys.toggle_recording))
+            format!("{}, start", keybind::describe(&self.config.hotkeys.toggle_recording))
         };
         let record = panel::row(
             ui,
@@ -524,14 +522,14 @@ impl RewindApp {
             "Paused".to_string()
         } else if self.config.buffer.after_secs > 0.0 {
             format!(
-                "{} — save {:.0}s before and {:.0}s after",
+                "{}, save {:.0}s before and {:.0}s after",
                 keybind::describe(&self.config.hotkeys.save_clip),
                 self.config.buffer.clip_secs,
                 self.config.buffer.after_secs
             )
         } else {
             format!(
-                "{} — save last {:.0} secs",
+                "{}, save last {:.0} secs",
                 keybind::describe(&self.config.hotkeys.save_clip),
                 self.config.buffer.clip_secs
             )
@@ -560,11 +558,11 @@ impl RewindApp {
         let save_detail = match self.pending_clip_secs {
             Some(total) => {
                 let left = (total - self.pending_since.elapsed().as_secs_f64()).max(0.0);
-                format!("Capturing {left:.0}s more…")
+                format!("Capturing {left:.0}s more...")
             }
             None if ready => format!("{:.0}s buffered and ready", self.stats.buffered_secs),
             None if self.stats.buffer_paused => "Instant replay is off".to_string(),
-            None => "Filling the buffer…".to_string(),
+            None => "Filling the buffer...".to_string(),
         };
         let save = panel::row(
             ui,
@@ -596,7 +594,7 @@ impl RewindApp {
                 panel::Icon::Microphone,
                 &name,
                 if muted {
-                    "Muted — recorded as silence"
+                    "Muted, recorded as silence"
                 } else {
                     "Capturing"
                 },
@@ -627,10 +625,10 @@ impl RewindApp {
 
         let capture_detail = match self.capture_size {
             Some((w, h, fps)) => format!(
-                "{w}×{h} at {fps:.0} fps · {:.1} Mb/s · {:.0}s buffered",
+                "{w}x{h} at {fps:.0} fps - {:.1} Mb/s - {:.0}s buffered",
                 self.stats.bitrate_mbps, self.stats.buffered_secs
             ),
-            None => "Starting…".to_string(),
+            None => "Starting...".to_string(),
         };
         let stats = panel::row(
             ui,
@@ -642,6 +640,19 @@ impl RewindApp {
         if stats.clicked() {
             self.view = View::Statistics;
         }
+
+        // Quitting was only reachable from the tray menu, which is easy to miss
+        // when the window is the thing in front of you.
+        let quit = panel::row(
+            ui,
+            panel::Icon::Quit,
+            "Quit rewind",
+            "Stops capturing. Escape only puts this panel away.",
+            panel::Trailing::None,
+        );
+        if quit.clicked() {
+            self.quit();
+        }
     }
 
     /// The strip of clip thumbnails under the gallery row.
@@ -649,7 +660,7 @@ impl RewindApp {
         if self.clips.is_empty() {
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new("No clips yet — press the hotkey during something worth keeping.")
+                egui::RichText::new("No clips yet, press the hotkey during something worth keeping.")
                     .small()
                     .color(theme::TEXT_SECONDARY),
             );
@@ -728,6 +739,73 @@ impl RewindApp {
         }
 
         ui.add_space(6.0);
+    }
+
+    /// Shuts everything down and ends the process.
+    ///
+    /// Asking the window to close is not enough: with the window parked
+    /// off-screen the close never becomes an exit, and the application carries
+    /// on with no way to reach it. Everything that owns something is dropped in
+    /// order first, so a recording still running is finished and written rather
+    /// than abandoned, and only then does the process end.
+    fn quit(&mut self) -> ! {
+        self.quitting = true;
+
+        if let Some(mut recorder) = self.recorder.take() {
+            recorder.stop();
+        }
+        self.hotkeys = None;
+        self.tray = None;
+
+        std::process::exit(0);
+    }
+
+    /// Registers the hotkeys again after they have been changed.
+    ///
+    /// The old registration has to go first: Windows refuses a combination that
+    /// is already claimed, and the previous manager still holds the old one.
+    fn rebind_hotkeys(&mut self, ctx: &egui::Context) {
+        self.hotkeys = None;
+
+        let mut bindings = Vec::new();
+        let mut unusable = Vec::new();
+        for (binding, action, label) in [
+            (&self.config.hotkeys.save_clip, Action::SaveClip, "save clip"),
+            (
+                &self.config.hotkeys.toggle_recording,
+                Action::ToggleRecording,
+                "recording",
+            ),
+            (
+                &self.config.hotkeys.open_window,
+                Action::OpenWindow,
+                "open window",
+            ),
+        ] {
+            match binding.to_binding() {
+                Ok(binding) => bindings.push((binding, action)),
+                Err(_) => unusable.push(label),
+            }
+        }
+
+        match HotkeyManager::new(bindings) {
+            Ok(manager) => {
+                wake_on(ctx.clone(), manager.events.clone(), "rewind-hotkey-wake");
+                self.hotkeys = Some(manager);
+                if unusable.is_empty() {
+                    self.note("Hotkeys updated.", false);
+                } else {
+                    self.note(
+                        format!("Hotkeys updated, but {} is not usable.", unusable.join(" and ")),
+                        true,
+                    );
+                }
+            }
+            Err(e) => self.note(
+                format!("Could not register the hotkeys: {e:#}. They are now inactive."),
+                true,
+            ),
+        }
     }
 
     /// Puts the overlay away, without quitting.
@@ -886,7 +964,7 @@ impl RewindApp {
         ui.painter().text(
             egui::pos2(text_left, rect.center().y + 10.0),
             egui::Align2::LEFT_CENTER,
-            format!("{} · {}", clip.duration_text(), clip.size_text()),
+            format!("{} - {}", clip.duration_text(), clip.size_text()),
             egui::FontId::new(12.0, egui::FontFamily::Proportional),
             theme::TEXT_SECONDARY,
         );
@@ -923,8 +1001,8 @@ impl RewindApp {
             .show(ui, |ui| {
                 ui.label("Capturing");
                 match self.capture_size {
-                    Some((w, h, fps)) => ui.label(format!("{w}×{h} at {fps:.0} fps")),
-                    None => ui.label("starting…"),
+                    Some((w, h, fps)) => ui.label(format!("{w}x{h} at {fps:.0} fps")),
+                    None => ui.label("starting..."),
                 };
                 ui.end_row();
 
@@ -967,7 +1045,7 @@ impl RewindApp {
         ui.separator();
         ui.add_space(8.0);
         ui.label(format!(
-            "{} saves a clip · {} records · {} opens this window",
+            "{} saves a clip - {} records - {} opens this window",
             keybind::describe(&self.config.hotkeys.save_clip),
             keybind::describe(&self.config.hotkeys.toggle_recording),
             keybind::describe(&self.config.hotkeys.open_window)
@@ -990,13 +1068,23 @@ impl RewindApp {
                     {
                         match self.settings_draft.save(&self.config_path) {
                             Ok(()) => {
+                                let hotkeys_changed =
+                                    self.settings_draft.hotkeys != self.config.hotkeys;
                                 self.config = self.settings_draft.clone();
                                 self.settings_dirty = false;
-                                self.note(
-                                    "Settings saved. Restart rewind for capture and encoder \
-                                     changes to take effect.",
-                                    false,
-                                );
+
+                                // Hotkeys are registered with the system, so a
+                                // new binding does nothing until the old one is
+                                // handed back and the new one claimed.
+                                if hotkeys_changed {
+                                    self.rebind_hotkeys(ui.ctx());
+                                } else {
+                                    self.note(
+                                        "Settings saved. Restart rewind for capture and encoder \
+                                         changes to take effect.",
+                                        false,
+                                    );
+                                }
                                 self.refresh_clips();
                             }
                             Err(e) => self.note(format!("Could not save settings: {e:#}"), true),

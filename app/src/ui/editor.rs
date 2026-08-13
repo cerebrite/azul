@@ -2,7 +2,7 @@
 //!
 //! Modelled on LosslessCut. You move the playhead, drop an in-point and an
 //! out-point, and that pair becomes a segment. Several segments can exist at
-//! once, and export either keeps them or removes them — which is how you cut
+//! once, and export either keeps them or removes them, which is how you cut
 //! the middle out of a clip without touching either end.
 //!
 //! Nothing is re-encoded, so every cut snaps back to the nearest keyframe
@@ -15,6 +15,7 @@ use eframe::egui;
 use rewind_core::trim::Segment;
 
 use super::clips::ClipEntry;
+use super::panel;
 use super::player::{self, Player};
 use super::theme;
 
@@ -202,7 +203,7 @@ fn video(ui: &mut egui::Ui, state: &mut EditorState) {
     // needs it mutably to toggle playback.
     let Some(texture) = state.player.texture().cloned() else {
         ui.centered_and_justified(|ui| {
-            ui.label("Decoding…");
+            ui.label("Decoding...");
         });
         return;
     };
@@ -336,25 +337,30 @@ fn transport(ui: &mut egui::Ui, state: &mut EditorState) {
     ui.horizontal(|ui| {
         ui.add_space(4.0);
 
-        if ui.button("⏮").on_hover_text("Back to the start").clicked() {
+        if panel::transport_button(ui, panel::Symbol::Start, "Back to the start").clicked() {
             state.player.seek(0.0);
         }
-        if ui.button("◀|").on_hover_text("Previous frame").clicked() {
+        if panel::transport_button(ui, panel::Symbol::PreviousFrame, "Previous frame (left arrow)")
+            .clicked()
+        {
             state.player.step(-1.0, state.fps);
         }
 
-        let play_label = if state.player.is_playing() { "⏸" } else { "▶" };
-        if ui
-            .add(egui::Button::new(play_label).min_size(egui::vec2(52.0, 28.0)))
-            .clicked()
-        {
+        let play = if state.player.is_playing() {
+            panel::Symbol::Pause
+        } else {
+            panel::Symbol::Play
+        };
+        if panel::transport_button(ui, play, "Play or pause (space)").clicked() {
             state.player.toggle_play();
         }
 
-        if ui.button("|▶").on_hover_text("Next frame").clicked() {
+        if panel::transport_button(ui, panel::Symbol::NextFrame, "Next frame (right arrow)")
+            .clicked()
+        {
             state.player.step(1.0, state.fps);
         }
-        if ui.button("⏭").on_hover_text("Jump to the end").clicked() {
+        if panel::transport_button(ui, panel::Symbol::End, "Jump to the end").clicked() {
             state.player.seek(state.duration);
         }
 
@@ -369,20 +375,20 @@ fn transport(ui: &mut egui::Ui, state: &mut EditorState) {
         );
 
         ui.add_space(14.0);
-        if ui
-            .button("Set start")
-            .on_hover_text("Mark an in-point here (I)")
-            .clicked()
+        if panel::transport_button(ui, panel::Symbol::MarkIn, "Mark an in-point here (I)").clicked()
         {
             state.mark_start();
         }
-        if ui
-            .button("Set end")
-            .on_hover_text("Close the segment here (O)")
+        if panel::transport_button(ui, panel::Symbol::MarkOut, "Close the segment here (O)")
             .clicked()
         {
             state.mark_end();
         }
+        ui.label(
+            egui::RichText::new("set start / end")
+                .small()
+                .color(theme::TEXT_SECONDARY),
+        );
     });
 }
 
@@ -435,7 +441,7 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
                     match rewind_core::trim::export(&clip.path, &output, &exported) {
                         Ok(info) => {
                             outcome = Outcome::Exported(format!(
-                                "Exported {} — {:.2}s, {:.1} MB, copied without re-encoding",
+                                "Exported {}, {:.2}s, {:.1} MB, copied without re-encoding",
                                 output
                                     .file_name()
                                     .map(|n| n.to_string_lossy().into_owned())
@@ -468,7 +474,7 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
         let summary = if state.segments.is_empty() {
             match state.pending_start {
                 Some(start) => format!(
-                    "In-point at {} — move the playhead and press Set end.",
+                    "In-point at {}, move the playhead and press Set end.",
                     player::format_time(start)
                 ),
                 None => "Nothing marked: the whole clip exports as it is.".to_string(),
@@ -476,7 +482,7 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
         } else {
             let exported = state.exported_segments();
             format!(
-                "{} segment(s) marked · exporting {} piece(s), {:.2}s total",
+                "{} segment(s) marked - exporting {} piece(s), {:.2}s total",
                 state.segments.len(),
                 exported.len(),
                 state.total_exported()

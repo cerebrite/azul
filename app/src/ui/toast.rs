@@ -2,7 +2,7 @@
 //!
 //! It lives in its own borderless, always-on-top, click-through window rather
 //! than inside the main one, because the main window is usually hidden when a
-//! clip is saved — that is the point of a hotkey.
+//! clip is saved, that is the point of a hotkey.
 //!
 //! This shows over borderless-fullscreen games, which is how most competitive
 //! titles run. A game in genuine exclusive fullscreen owns the display outright

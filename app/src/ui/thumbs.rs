@@ -33,7 +33,7 @@ impl Thumbnails {
     /// The thumbnail for `path`, decoding it if there is budget left.
     ///
     /// Returns `None` while it is still pending, or if the clip could not be
-    /// decoded at all — a file still being written, most often.
+    /// decoded at all, a file still being written, most often.
     pub fn get(&mut self, ctx: &egui::Context, path: &Path) -> Option<egui::TextureHandle> {
         if let Some(entry) = self.loaded.get(path) {
             return entry.clone();

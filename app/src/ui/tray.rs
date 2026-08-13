@@ -6,7 +6,7 @@
 //!
 //! Tray events are forwarded off a dedicated thread rather than polled from the
 //! interface. A hidden window is not redrawn, so polling would mean the menu
-//! did nothing at exactly the times it matters most — the forwarding thread
+//! did nothing at exactly the times it matters most, the forwarding thread
 //! wakes the event loop instead.
 
 use std::thread;
@@ -58,7 +58,7 @@ impl Tray {
 
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("rewind — replay buffer")
+            .with_tooltip("rewind replay buffer")
             .with_icon(build_icon()?)
             .build()
             .context("could not create the tray icon")?;

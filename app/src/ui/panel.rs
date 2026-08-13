@@ -1,7 +1,7 @@
 ﻿//! The main panel: a single vertical list of what you can do right now.
 //!
 //! Modelled on the overlay in NVIDIA's tool, because that shape is right for
-//! something opened mid-game — every action is one glance and one click away,
+//! something opened mid-game, every action is one glance and one click away,
 //! with its current state written underneath it, rather than filed behind tabs.
 
 use eframe::egui;
@@ -108,6 +108,7 @@ pub enum Icon {
     Microphone,
     Settings,
     Statistics,
+    Quit,
 }
 
 fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: egui::Color32) {
@@ -194,6 +195,17 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
                 );
             }
         }
+        Icon::Quit => {
+            // A power symbol: a broken ring with a stem through the gap.
+            painter.circle_stroke(centre + egui::vec2(0.0, 1.0), 7.0, stroke);
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x, centre.y - 8.0),
+                    egui::pos2(centre.x, centre.y - 0.5),
+                ],
+                egui::Stroke::new(2.4, colour),
+            );
+        }
         Icon::Statistics => {
             for (index, height) in [5.0f32, 9.0, 13.0].into_iter().enumerate() {
                 let x = centre.x - 6.0 + index as f32 * 6.0;
@@ -205,6 +217,96 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
                     egui::Stroke::new(2.4, colour),
                 );
             }
+        }
+    }
+}
+
+/// A transport button whose symbol is drawn rather than typed.
+///
+/// The obvious glyphs for these are not in the default font, and a missing
+/// glyph renders as a box, so they are drawn instead.
+pub fn transport_button(ui: &mut egui::Ui, symbol: Symbol, tooltip: &str) -> egui::Response {
+    let size = match symbol {
+        Symbol::Play | Symbol::Pause => egui::vec2(54.0, 30.0),
+        _ => egui::vec2(38.0, 30.0),
+    };
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+
+    let fill = if response.is_pointer_button_down_on() {
+        theme::CONTROL_ACTIVE
+    } else if response.hovered() {
+        theme::CONTROL_HOVER
+    } else {
+        theme::CONTROL
+    };
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(5), fill);
+
+    draw_symbol(ui.painter(), symbol, rect.center(), theme::TEXT_PRIMARY);
+
+    response.on_hover_text(tooltip)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Symbol {
+    Play,
+    Pause,
+    Start,
+    End,
+    PreviousFrame,
+    NextFrame,
+    MarkIn,
+    MarkOut,
+}
+
+fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colour: egui::Color32) {
+    let triangle = |painter: &egui::Painter, at: egui::Pos2, facing_right: bool, size: f32| {
+        let direction = if facing_right { 1.0 } else { -1.0 };
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                egui::pos2(at.x + direction * size, at.y),
+                egui::pos2(at.x - direction * size * 0.7, at.y - size),
+                egui::pos2(at.x - direction * size * 0.7, at.y + size),
+            ],
+            colour,
+            egui::Stroke::NONE,
+        ));
+    };
+    let bar = |painter: &egui::Painter, x: f32, height: f32| {
+        painter.line_segment(
+            [
+                egui::pos2(x, centre.y - height),
+                egui::pos2(x, centre.y + height),
+            ],
+            egui::Stroke::new(2.4, colour),
+        );
+    };
+
+    match symbol {
+        Symbol::Play => triangle(painter, centre, true, 7.0),
+        Symbol::Pause => {
+            bar(painter, centre.x - 3.5, 7.0);
+            bar(painter, centre.x + 3.5, 7.0);
+        }
+        Symbol::Start => {
+            bar(painter, centre.x - 6.0, 6.0);
+            triangle(painter, egui::pos2(centre.x + 2.0, centre.y), false, 6.0);
+        }
+        Symbol::End => {
+            triangle(painter, egui::pos2(centre.x - 2.0, centre.y), true, 6.0);
+            bar(painter, centre.x + 6.0, 6.0);
+        }
+        Symbol::PreviousFrame => triangle(painter, centre, false, 6.0),
+        Symbol::NextFrame => triangle(painter, centre, true, 6.0),
+        // The cut markers echo the handles on the timeline, so the button and
+        // the mark it leaves read as the same thing.
+        Symbol::MarkIn => {
+            bar(painter, centre.x - 5.0, 7.0);
+            triangle(painter, egui::pos2(centre.x + 3.0, centre.y), true, 5.0);
+        }
+        Symbol::MarkOut => {
+            triangle(painter, egui::pos2(centre.x - 3.0, centre.y), false, 5.0);
+            bar(painter, centre.x + 5.0, 7.0);
         }
     }
 }

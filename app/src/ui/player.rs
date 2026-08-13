@@ -6,7 +6,7 @@
 //! picture is always exactly the frame the timeline says it is.
 //!
 //! There is no sound. Playing audio in step would mean a render stream, a
-//! resampler and a clock to synchronise against — real work that buys nothing
+//! resampler and a clock to synchronise against, real work that buys nothing
 //! for finding the moment to cut, which is what this is for.
 
 use std::path::{Path, PathBuf};

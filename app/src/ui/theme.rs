@@ -12,11 +12,11 @@ const BACKDROP: Color32 = Color32::from_rgb(0x14, 0x16, 0x1A);
 /// Panels and the central area.
 const SURFACE: Color32 = Color32::from_rgb(0x1A, 0x1D, 0x22);
 /// Controls at rest.
-const CONTROL: Color32 = Color32::from_rgb(0x25, 0x29, 0x30);
+pub const CONTROL: Color32 = Color32::from_rgb(0x25, 0x29, 0x30);
 /// Controls under the pointer.
-const CONTROL_HOVER: Color32 = Color32::from_rgb(0x31, 0x36, 0x3F);
+pub const CONTROL_HOVER: Color32 = Color32::from_rgb(0x31, 0x36, 0x3F);
 /// Controls being pressed, and the fill behind a selection.
-const CONTROL_ACTIVE: Color32 = Color32::from_rgb(0x3C, 0x42, 0x4D);
+pub const CONTROL_ACTIVE: Color32 = Color32::from_rgb(0x3C, 0x42, 0x4D);
 
 /// Primary text. Deliberately close to white: this is the single biggest
 /// difference between a readable dark interface and a murky one.

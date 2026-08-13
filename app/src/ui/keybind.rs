@@ -32,7 +32,7 @@ pub fn row(
         ui.add_sized([190.0, 22.0], egui::Label::new(label));
 
         let text = if listening {
-            "Press a key…".to_string()
+            "Press a key...".to_string()
         } else {
             describe(binding)
         };

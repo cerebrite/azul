@@ -241,6 +241,38 @@ mod tests {
         assert_eq!(key_from_name("nonsense"), None);
     }
 
+    /// Rebinding depends on this: Windows refuses a combination that is
+    /// already claimed, so dropping the old manager has to hand the
+    /// registration back. If it did not, changing a hotkey and changing it back
+    /// would leave the application with no working hotkeys at all.
+    #[test]
+    fn dropping_a_manager_frees_its_registration() {
+        let binding = Binding {
+            modifiers: Modifiers {
+                ctrl: true,
+                alt: true,
+                shift: true,
+                win: false,
+            },
+            // Deliberately obscure, so a real application is unlikely to hold it.
+            key: key_from_name("F24").expect("F24 is a known key"),
+        };
+
+        let first = HotkeyManager::new(vec![(binding, Action::SaveClip)]);
+        let Ok(first) = first else {
+            // Something else on this machine owns the combination, which says
+            // nothing about the behaviour under test.
+            return;
+        };
+        drop(first);
+
+        let second = HotkeyManager::new(vec![(binding, Action::SaveClip)]);
+        assert!(
+            second.is_ok(),
+            "the combination was still held after the first manager was dropped"
+        );
+    }
+
     /// Auto-repeat must always be suppressed, or holding the key would fire
     /// continuously and write a clip per repeat.
     #[test]

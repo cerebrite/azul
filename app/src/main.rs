@@ -105,21 +105,21 @@ fn main() -> Result<()> {
                 }
                 Ok(Event::ClipSaved(info)) => {
                     println!(
-                        "saved {} — {:.1}s, {:.1} MB",
+                        "saved {}, {:.1}s, {:.1} MB",
                         info.path.display(),
                         info.duration_secs,
                         info.bytes as f64 / 1_048_576.0
                     );
                 }
                 Ok(Event::ClipPending { seconds_remaining }) => {
-                    println!("clip saves in {seconds_remaining:.0}s…");
+                    println!("clip saves in {seconds_remaining:.0}s...");
                 }
                 Ok(Event::RecordingStarted(path)) => {
                     println!("recording to {}", path.display());
                 }
                 Ok(Event::RecordingStopped(info)) => {
                     println!(
-                        "recording saved {} — {:.1}s, {:.1} MB",
+                        "recording saved {}, {:.1}s, {:.1} MB",
                         info.path.display(),
                         info.duration_secs,
                         info.bytes as f64 / 1_048_576.0
@@ -181,7 +181,7 @@ fn trim_clip(input: &str, output: &str, start: f64, end: f64) -> Result<()> {
 
     let info = rewind_core::trim::trim(&input, &output, start, end)?;
     println!(
-        "wrote {} — {:.2}s, {} frames, {:.1} MB",
+        "wrote {}, {:.2}s, {} frames, {:.1} MB",
         info.path.display(),
         info.duration_secs,
         info.frames,
@@ -258,7 +258,7 @@ fn list_targets() {
 
 fn print_help() {
     println!(
-        "rewind — a replay buffer and nothing else
+        "rewind, a replay buffer and nothing else
 
 usage:
   rewind [--config <path>]   open the window

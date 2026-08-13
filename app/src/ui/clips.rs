@@ -46,7 +46,7 @@ impl ClipEntry {
     pub fn duration_text(&self) -> String {
         match &self.details {
             Some(details) => format_duration(details.duration_secs),
-            None => "—".into(),
+            None => "--".into(),
         }
     }
 }
