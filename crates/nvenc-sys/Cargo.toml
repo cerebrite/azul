@@ -1,0 +1,13 @@
+[package]
+name = "rewind-nvenc-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Raw FFI bindings to the NVIDIA NVENC API, loaded from the display driver at runtime."
+
+[dependencies]
+libloading = "0.8"
+thiserror = { workspace = true }
+
+[build-dependencies]
+bindgen = "0.72"

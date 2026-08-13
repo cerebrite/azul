@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/nvenc-sys",
+    "crates/nvenc",
+    "crates/capture",
+    "crates/audio",
+    "crates/mux",
+    "crates/core",
+    "app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.82"
+
+[workspace.dependencies]
+rewind-nvenc-sys = { path = "crates/nvenc-sys" }
+rewind-nvenc = { path = "crates/nvenc" }
+rewind-capture = { path = "crates/capture" }
+rewind-audio = { path = "crates/audio" }
+rewind-mux = { path = "crates/mux" }
+rewind-core = { path = "crates/core" }
+
+anyhow = "1.0"
+thiserror = "2.0"
+parking_lot = "0.12"
+crossbeam-channel = "0.5"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+windows = "0.62"
+windows-core = "0.62"
+
+# Release builds: small, fast, no unwinding machinery.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# The capture/encode hot path is unusable without optimisation, so keep those
+# crates optimised even in debug builds.
+[profile.dev.package.rewind-capture]
+opt-level = 2
+[profile.dev.package.rewind-nvenc]
+opt-level = 2
+[profile.dev.package.rewind-mux]
+opt-level = 2
