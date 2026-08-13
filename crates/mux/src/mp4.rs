@@ -4,7 +4,7 @@
 //! finished clip seeks instantly and uploads start playing before the transfer
 //! completes. Samples from all tracks are interleaved by decode time.
 
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 
 use anyhow::{bail, Context, Result};
 
@@ -53,16 +53,60 @@ pub struct AudioTrack {
     pub name: String,
 }
 
+/// Where a sample's bytes live.
+///
+/// A replay clip is already in memory, but a long recording is staged on disk
+/// while it runs. Keeping both shapes lets the same writer serve an hour-long
+/// recording without holding it in RAM.
+#[derive(Debug, Clone)]
+pub enum SampleData {
+    Inline(Vec<u8>),
+    /// A region of the staging file supplied to [`Mp4Builder::write_staged`].
+    Staged { offset: u64, len: u32 },
+}
+
+impl SampleData {
+    pub fn len(&self) -> usize {
+        match self {
+            SampleData::Inline(data) => data.len(),
+            SampleData::Staged { len, .. } => *len as usize,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
 /// One sample, already in the form MP4 stores.
 #[derive(Debug, Clone)]
 pub struct Sample {
-    pub data: Vec<u8>,
+    pub data: SampleData,
     /// Decode timestamp in the track's timescale.
     pub dts: u64,
     pub duration: u32,
     /// `pts - dts`, non-zero only when B-frames reorder output.
     pub composition_offset: i32,
     pub is_sync: bool,
+}
+
+impl Sample {
+    /// A sample whose bytes are already in memory.
+    pub fn inline(
+        data: Vec<u8>,
+        dts: u64,
+        duration: u32,
+        composition_offset: i32,
+        is_sync: bool,
+    ) -> Self {
+        Self {
+            data: SampleData::Inline(data),
+            dts,
+            duration,
+            composition_offset,
+            is_sync,
+        }
+    }
 }
 
 struct Track {
@@ -161,8 +205,22 @@ impl Mp4Builder {
             .fold(0.0, f64::max)
     }
 
-    /// Writes the finished file.
+    /// Writes the finished file, with every sample already in memory.
     pub fn write(self, out: &mut impl Write) -> Result<u64> {
+        self.write_staged(out, None::<&mut std::io::Empty>)
+    }
+
+    /// Writes the finished file, copying [`SampleData::Staged`] samples from
+    /// `staging`.
+    ///
+    /// Sample bytes are streamed straight from the staging file into `mdat`, so
+    /// the peak memory cost of muxing a long recording is one sample rather
+    /// than the whole thing.
+    pub fn write_staged<S: Read + Seek>(
+        self,
+        out: &mut impl Write,
+        mut staging: Option<&mut S>,
+    ) -> Result<u64> {
         if self.tracks[self.video_index].samples.is_empty() {
             bail!("refusing to write an MP4 with no video samples");
         }
@@ -205,8 +263,20 @@ impl Mp4Builder {
             out.write_all(b"mdat")?;
         }
 
+        let mut copy_buffer = Vec::new();
         for &(track, sample) in &order {
-            out.write_all(&self.tracks[track].samples[sample].data)?;
+            match &self.tracks[track].samples[sample].data {
+                SampleData::Inline(data) => out.write_all(data)?,
+                SampleData::Staged { offset, len } => {
+                    let source = staging
+                        .as_deref_mut()
+                        .context("a staged sample was written with no staging file")?;
+                    source.seek(SeekFrom::Start(*offset))?;
+                    copy_buffer.resize(*len as usize, 0);
+                    source.read_exact(&mut copy_buffer)?;
+                    out.write_all(&copy_buffer)?;
+                }
+            }
         }
         out.flush().context("failed to flush the MP4")?;
 
@@ -726,13 +796,7 @@ mod tests {
         let track = b.video_track();
         b.push_sample(
             track,
-            Sample {
-                data: vec![0, 0, 0, 2, 0x65, 0x88],
-                dts: 0,
-                duration: 1,
-                composition_offset: 0,
-                is_sync: true,
-            },
+            Sample::inline(vec![0, 0, 0, 2, 0x65, 0x88], 0, 1, 0, true),
         );
 
         let mut out = Vec::new();
@@ -752,13 +816,7 @@ mod tests {
         for i in 0..3u64 {
             b.push_sample(
                 track,
-                Sample {
-                    data: vec![i as u8; 8],
-                    dts: i,
-                    duration: 1,
-                    composition_offset: 0,
-                    is_sync: i == 0,
-                },
+                Sample::inline(vec![i as u8; 8], i, 1, 0, i == 0),
             );
         }
 
@@ -789,25 +847,13 @@ mod tests {
         for i in 0..2u64 {
             b.push_sample(
                 video,
-                Sample {
-                    data: vec![0xAA; 4],
-                    dts: i * 60,
-                    duration: 60,
-                    composition_offset: 0,
-                    is_sync: true,
-                },
+                Sample::inline(vec![0xAA; 4], i * 60, 60, 0, true),
             );
         }
         for i in 0..4u64 {
             b.push_sample(
                 audio,
-                Sample {
-                    data: vec![0xBB; 4],
-                    dts: i * 24000,
-                    duration: 24000,
-                    composition_offset: 0,
-                    is_sync: true,
-                },
+                Sample::inline(vec![0xBB; 4], i * 24000, 24000, 0, true),
             );
         }
 

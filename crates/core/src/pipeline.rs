@@ -17,12 +17,15 @@ use rewind_nvenc::{Encoder, EncoderConfig};
 
 use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
 use crate::config::Config;
+use crate::recording::{AudioTrackInfo, Recording};
 use crate::ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
 
 #[derive(Debug, Clone)]
 pub enum Command {
     /// Write the buffered content to disk.
     SaveClip,
+    /// Start recording if idle, stop and mux if already running.
+    ToggleRecording,
     Stop,
 }
 
@@ -34,6 +37,8 @@ pub enum Event {
         fps: f64,
     },
     ClipSaved(ClipInfo),
+    RecordingStarted(PathBuf),
+    RecordingStopped(ClipInfo),
     /// Emitted about once a second so a UI can show buffer health without
     /// polling.
     Stats(Stats),
@@ -54,6 +59,8 @@ pub struct Stats {
     pub bitrate_mbps: f64,
     pub audio_tracks: usize,
     pub audio_buffered_bytes: usize,
+    /// Seconds elapsed in the manual recording, if one is running.
+    pub recording_secs: Option<f64>,
 }
 
 /// Handle to a running capture thread.
@@ -95,6 +102,10 @@ impl Recorder {
 
     pub fn save_clip(&self) {
         let _ = self.commands.send(Command::SaveClip);
+    }
+
+    pub fn toggle_recording(&self) {
+        let _ = self.commands.send(Command::ToggleRecording);
     }
 
     pub fn stop(&mut self) {
@@ -157,6 +168,17 @@ fn run(
                     let _ = events.send(Event::Failed(format!("{e:#}")));
                 }
             },
+            Ok(Command::ToggleRecording) => match pipeline.toggle_recording(&config) {
+                Ok(Some(started)) => {
+                    log::info!("recording to {}", started.display());
+                    let _ = events.send(Event::RecordingStarted(started));
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    log::error!("recording failed: {e:#}");
+                    let _ = events.send(Event::Failed(format!("{e:#}")));
+                }
+            },
             Ok(Command::Stop) => break,
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => break,
@@ -177,6 +199,10 @@ fn run(
                 bitrate_mbps: bytes_since_stats as f64 * 8.0 / elapsed / 1_000_000.0,
                 audio_tracks: pipeline.audio.len(),
                 audio_buffered_bytes: pipeline.audio.iter().map(|c| c.ring.bytes()).sum(),
+                recording_secs: pipeline
+                    .recording
+                    .as_ref()
+                    .map(|r| r.duration_secs(now_100ns())),
             }));
             bytes_since_stats = 0;
             last_stats = now;
@@ -204,6 +230,17 @@ fn run(
         });
     }
     pipeline.flush_audio();
+
+    // A recording still running at shutdown is finished rather than abandoned.
+    if let Some(recording) = pipeline.recording.take() {
+        match recording.finish() {
+            Ok(info) => {
+                log::info!("recording saved to {}", info.path.display());
+                let _ = events.send(Event::RecordingStopped(info));
+            }
+            Err(e) => log::error!("could not finish the recording: {e:#}"),
+        }
+    }
 
     Ok(())
 }
@@ -258,6 +295,9 @@ struct Pipeline {
     encoder: Encoder,
     ring: PacketRing,
     audio: Vec<AudioChannel>,
+    recording: Option<Recording>,
+    /// Set while waiting for the keyframe that a new recording must start on.
+    recording_pending_keyframe: bool,
     encoder_config: EncoderConfig,
     last_surface: Option<usize>,
     frame_index: i64,
@@ -298,9 +338,26 @@ impl Pipeline {
         let now = now_100ns();
         let wall_100ns = captured_at.unwrap_or(now);
 
+        // A recording that has just been asked to start needs an immediate
+        // keyframe, otherwise it would begin with up to a full GOP of frames
+        // that reference pictures the file does not contain.
+        let force_keyframe = self.recording_pending_keyframe;
+
         let mut bytes = 0;
-        for packet in self.encoder.encode(surface, self.frame_index, false)? {
+        for packet in self.encoder.encode(surface, self.frame_index, force_keyframe)? {
             bytes += packet.data.len();
+
+            if let Some(recording) = &mut self.recording {
+                if let Err(e) =
+                    recording.push_video(&packet.data, packet.pts, packet.dts, packet.is_keyframe)
+                {
+                    log::error!("could not write to the recording: {e:#}");
+                }
+                if packet.is_keyframe {
+                    self.recording_pending_keyframe = false;
+                }
+            }
+
             self.ring.push(StoredPacket {
                 data: packet.data,
                 pts: packet.pts,
@@ -319,10 +376,17 @@ impl Pipeline {
 
     /// Moves each audio source's output into its ring.
     fn poll_audio(&mut self, now_100ns: i64) {
-        for channel in &mut self.audio {
+        for (index, channel) in self.audio.iter_mut().enumerate() {
             match channel.track.poll(now_100ns) {
                 Ok(packets) => {
                     for packet in packets {
+                        if let Some(recording) = &mut self.recording {
+                            if let Err(e) =
+                                recording.push_audio(index, &packet.data, packet.frames)
+                            {
+                                log::error!("could not write audio to the recording: {e:#}");
+                            }
+                        }
                         channel.ring.push(AudioPacket {
                             data: packet.data,
                             wall_100ns: packet.timestamp_100ns,
@@ -333,6 +397,53 @@ impl Pipeline {
                 Err(e) => log::warn!("audio track {:?} failed: {e:#}", channel.track.name),
             }
         }
+    }
+
+    /// Starts a recording, or stops and muxes the one already running.
+    ///
+    /// Returns the output path when a recording starts. Stopping emits its
+    /// result through an event instead, because muxing happens here and the
+    /// caller wants the finished file's details.
+    fn toggle_recording(&mut self, config: &Config) -> Result<Option<PathBuf>> {
+        if let Some(recording) = self.recording.take() {
+            let info = recording.finish()?;
+            log::info!(
+                "recording saved: {} ({:.1}s, {:.1} MB)",
+                info.path.display(),
+                info.duration_secs,
+                info.bytes as f64 / 1_048_576.0
+            );
+            return Ok(None);
+        }
+
+        let name = clip::timestamped_name(&config.output.recording_prefix, SystemTime::now());
+        let path = config.output.directory.join(name);
+
+        let audio: Vec<AudioTrackInfo> = self
+            .audio
+            .iter()
+            .map(|channel| AudioTrackInfo {
+                name: channel.track.name.clone(),
+                sample_rate: channel.track.sample_rate(),
+                channels: channel.track.channels(),
+                audio_specific_config: channel.config.clone(),
+            })
+            .collect();
+
+        self.recording = Some(Recording::start(
+            &path,
+            VideoInfo {
+                codec: self.encoder_config.codec,
+                width: self.encoder_config.width as u16,
+                height: self.encoder_config.height as u16,
+                timescale: self.encoder_config.fps_numerator,
+            },
+            audio,
+            now_100ns(),
+        )?);
+        self.recording_pending_keyframe = true;
+
+        Ok(Some(path))
     }
 
     fn flush_audio(&mut self) {
@@ -435,6 +546,8 @@ fn setup(config: &Config) -> Result<Pipeline> {
         encoder,
         ring,
         audio: start_audio(config),
+        recording: None,
+        recording_pending_keyframe: false,
         encoder_config,
         last_surface: None,
         frame_index: 0,

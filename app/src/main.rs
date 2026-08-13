@@ -24,23 +24,30 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let config_path = args
-        .iter()
-        .position(|a| a == "--config")
-        .and_then(|i| args.get(i + 1))
-        .map(PathBuf::from)
-        .unwrap_or_else(default_config_path);
+    if args.iter().any(|a| a == "--recover") {
+        let config_path = config_path_from(&args);
+        let config = Config::load_or_create(&config_path)?;
+        return recover(&config.output.directory);
+    }
+
+    let config_path = config_path_from(&args);
 
     let config = Config::load_or_create(&config_path)
         .with_context(|| format!("could not load {}", config_path.display()))?;
 
-    let save_binding = config.hotkeys.save_clip.to_binding()?;
-    let hotkeys = HotkeyManager::new(vec![(save_binding, Action::SaveClip)])?;
+    let hotkeys = HotkeyManager::new(vec![
+        (config.hotkeys.save_clip.to_binding()?, Action::SaveClip),
+        (
+            config.hotkeys.toggle_recording.to_binding()?,
+            Action::ToggleRecording,
+        ),
+    ])?;
 
     let clip_secs = config.buffer.clip_secs;
     let buffer_secs = config.buffer.length_secs;
     let output = config.output.directory.clone();
     let save_key = describe(&config.hotkeys.save_clip);
+    let record_key = describe(&config.hotkeys.toggle_recording);
     let audio_names: Vec<String> = if config.audio.enabled {
         config
             .audio
@@ -62,14 +69,14 @@ fn main() -> Result<()> {
     } else {
         println!("audio:   {} (one track each)", audio_names.join(", "));
     }
-    println!("hotkey:  {save_key} saves a clip");
+    println!("hotkeys: {save_key} saves a clip, {record_key} starts/stops recording");
     println!("Ctrl+C to quit.\n");
 
     loop {
         select! {
             recv(hotkeys.events) -> action => match action {
                 Ok(Action::SaveClip) => recorder.save_clip(),
-                Ok(Action::ToggleRecording) => {}
+                Ok(Action::ToggleRecording) => recorder.toggle_recording(),
                 Err(_) => break,
             },
             recv(recorder.events) -> event => match event {
@@ -79,6 +86,17 @@ fn main() -> Result<()> {
                 Ok(Event::ClipSaved(info)) => {
                     println!(
                         "saved {} — {:.1}s, {:.1} MB",
+                        info.path.display(),
+                        info.duration_secs,
+                        info.bytes as f64 / 1_048_576.0
+                    );
+                }
+                Ok(Event::RecordingStarted(path)) => {
+                    println!("recording to {}", path.display());
+                }
+                Ok(Event::RecordingStopped(info)) => {
+                    println!(
+                        "recording saved {} — {:.1}s, {:.1} MB",
                         info.path.display(),
                         info.duration_secs,
                         info.bytes as f64 / 1_048_576.0
@@ -123,6 +141,54 @@ fn describe(binding: &rewind_core::config::HotkeyBinding) -> String {
     parts.join("+")
 }
 
+fn config_path_from(args: &[String]) -> PathBuf {
+    args.iter()
+        .position(|a| a == "--config")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from)
+        .unwrap_or_else(default_config_path)
+}
+
+/// Muxes any staging files left behind by a recording that never stopped
+/// cleanly. The staging format is an append-only log, so whatever reached the
+/// disk before the crash is still a valid recording.
+fn recover(directory: &std::path::Path) -> Result<()> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        println!("nothing to recover in {}", directory.display());
+        return Ok(());
+    };
+
+    let staged: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "rewindpart"))
+        .collect();
+
+    if staged.is_empty() {
+        println!("no interrupted recordings in {}", directory.display());
+        return Ok(());
+    }
+
+    for path in staged {
+        let output = path.with_extension("mp4");
+        print!("recovering {} ... ", path.display());
+        match rewind_core::remux(&path, &output) {
+            Ok(info) => {
+                println!(
+                    "{:.1}s, {:.1} MB -> {}",
+                    info.duration_secs,
+                    info.bytes as f64 / 1_048_576.0,
+                    output.display()
+                );
+                // The staging file is only removed once the MP4 exists.
+                let _ = std::fs::remove_file(&path);
+            }
+            Err(e) => println!("failed: {e:#}"),
+        }
+    }
+
+    Ok(())
+}
+
 fn list_targets() {
     println!("displays:");
     for monitor in rewind_capture::targets::monitors() {
@@ -148,6 +214,7 @@ fn print_help() {
 usage:
   rewind [--config <path>]   run the replay buffer
   rewind --list              list capturable displays and windows
+  rewind --recover           mux any recording interrupted by a crash
   rewind --help              show this
 
 The configuration file is written with defaults on first run and documents

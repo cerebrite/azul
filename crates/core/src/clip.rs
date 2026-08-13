@@ -94,13 +94,13 @@ pub fn write_clip(
     for (index, packet) in packets.iter().enumerate() {
         builder.push_sample(
             track,
-            Sample {
-                data: samples[index].clone(),
-                dts: (packet.dts - origin).max(0) as u64,
-                duration: durations[index],
-                composition_offset: (packet.pts - packet.dts) as i32,
-                is_sync: packet.is_keyframe,
-            },
+            Sample::inline(
+                samples[index].clone(),
+                (packet.dts - origin).max(0) as u64,
+                durations[index],
+                (packet.pts - packet.dts) as i32,
+                packet.is_keyframe,
+            ),
         );
     }
 
@@ -179,14 +179,9 @@ fn add_audio_track(
     for packet in usable {
         builder.push_sample(
             track,
-            Sample {
-                data: packet.data.clone(),
-                dts: dts.max(0) as u64,
-                duration: packet.frames,
-                composition_offset: 0,
-                // Every AAC frame decodes independently.
-                is_sync: true,
-            },
+            // Every AAC frame decodes independently, so all of them are sync
+            // samples.
+            Sample::inline(packet.data.clone(), dts.max(0) as u64, packet.frames, 0, true),
         );
         // Packets are laid out back to back rather than at their own
         // timestamps: the capture layer already guarantees continuity by
