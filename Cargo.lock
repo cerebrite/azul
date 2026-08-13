@@ -463,6 +463,17 @@ dependencies = [
 [[package]]
 name = "rewind-audio"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "env_logger",
+ "log",
+ "parking_lot",
+ "serde",
+ "thiserror",
+ "windows",
+ "windows-core",
+]
 
 [[package]]
 name = "rewind-capture"
