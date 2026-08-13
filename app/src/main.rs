@@ -24,6 +24,15 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    if let Some(at) = args.iter().position(|a| a == "--trim") {
+        let rest = &args[at + 1..];
+        if rest.len() < 4 {
+            eprintln!("usage: rewind --trim <input.mp4> <output.mp4> <start-seconds> <end-seconds>");
+            std::process::exit(2);
+        }
+        return trim_clip(&rest[0], &rest[1], rest[2].parse()?, rest[3].parse()?);
+    }
+
     if args.iter().any(|a| a == "--recover") {
         let config_path = config_path_from(&args);
         let config = Config::load_or_create(&config_path)?;
@@ -141,6 +150,32 @@ fn describe(binding: &rewind_core::config::HotkeyBinding) -> String {
     parts.join("+")
 }
 
+fn trim_clip(input: &str, output: &str, start: f64, end: f64) -> Result<()> {
+    let input = PathBuf::from(input);
+    let output = PathBuf::from(output);
+
+    // Report where the cut actually lands before doing the work, since video
+    // can only start at a keyframe.
+    let points = rewind_core::trim::preview(&input, start, end)?;
+    if points.lead_in_secs() > 0.001 {
+        println!(
+            "in-point snapped back to {:.2}s ({:.2}s earlier than asked; keyframes are the only place a cut can start)",
+            points.actual_start_secs,
+            points.lead_in_secs()
+        );
+    }
+
+    let info = rewind_core::trim::trim(&input, &output, start, end)?;
+    println!(
+        "wrote {} — {:.2}s, {} frames, {:.1} MB",
+        info.path.display(),
+        info.duration_secs,
+        info.frames,
+        info.bytes as f64 / 1_048_576.0
+    );
+    Ok(())
+}
+
 fn config_path_from(args: &[String]) -> PathBuf {
     args.iter()
         .position(|a| a == "--config")
@@ -215,6 +250,8 @@ usage:
   rewind [--config <path>]   run the replay buffer
   rewind --list              list capturable displays and windows
   rewind --recover           mux any recording interrupted by a crash
+  rewind --trim <in> <out> <start> <end>
+                             cut a clip without re-encoding it
   rewind --help              show this
 
 The configuration file is written with defaults on first run and documents

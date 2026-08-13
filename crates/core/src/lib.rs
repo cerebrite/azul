@@ -6,6 +6,7 @@ pub mod hotkey;
 pub mod pipeline;
 pub mod recording;
 pub mod ring;
+pub mod trim;
 
 pub use clip::ClipInfo;
 pub use config::Config;
@@ -13,3 +14,4 @@ pub use hotkey::{Action, HotkeyManager};
 pub use pipeline::{Command, Event, Recorder, Stats};
 pub use recording::{remux, Recording};
 pub use ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
+pub use trim::{trim, TrimPoints};

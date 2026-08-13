@@ -3,7 +3,9 @@
 
 pub mod annexb;
 mod boxes;
+pub mod demux;
 pub mod mp4;
 
 pub use annexb::{extract_parameter_sets, to_length_prefixed, ParameterSets};
-pub use mp4::{AudioTrack, Mp4Builder, Sample, TrackId, VideoCodec, VideoTrack};
+pub use demux::{Mp4Reader, SampleRef};
+pub use mp4::{AudioTrack, Mp4Builder, Sample, SampleData, TrackId, VideoCodec, VideoTrack};
