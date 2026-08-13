@@ -3,8 +3,9 @@
 A replay buffer for Windows. It holds the last N seconds of your screen in
 memory, writes them to an MP4 when you press a key, and does nothing else.
 
-Measured on an RTX 3060 Ti at 1920×1080/60: **1.8% of one CPU core**, ~100 MB
-resident, a steady 60.0 fps with no dropped frames.
+Measured on an RTX 3060 Ti at 1920×1080/60: **1.8% of one CPU core** headless,
+**4.1%** with the window open, ~140 MB resident, a steady 60.0 fps with no
+dropped frames.
 
 ## What it does
 

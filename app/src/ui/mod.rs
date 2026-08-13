@@ -6,6 +6,7 @@
 
 mod clips;
 mod settings;
+mod theme;
 mod trim;
 
 use std::path::PathBuf;
@@ -46,6 +47,11 @@ pub struct RewindApp {
 
     settings_draft: Config,
     settings_dirty: bool,
+    show_advanced: bool,
+    settings_cache: settings::SettingsCache,
+    /// Set once the style has been installed, which cannot happen before the
+    /// first frame gives us a context.
+    themed: bool,
 
     status_message: Option<(String, bool)>,
     status_shown_at: Instant,
@@ -57,7 +63,7 @@ impl RewindApp {
 
         Self {
             settings_draft: config.clone(),
-            clips: clips::scan(&config.output.directory),
+            clips: clips::scan(&config.output.directory, &[]),
             config,
             config_path,
             recorder,
@@ -70,6 +76,9 @@ impl RewindApp {
             last_scan: Instant::now(),
             trim: TrimState::default(),
             settings_dirty: false,
+            show_advanced: false,
+            settings_cache: settings::SettingsCache::default(),
+            themed: false,
             status_message: status.map(|s| (s, true)),
             status_shown_at: Instant::now(),
         }
@@ -162,7 +171,10 @@ impl RewindApp {
             .and_then(|i| self.clips.get(i))
             .map(|c| c.path.clone());
 
-        self.clips = clips::scan(&self.config.output.directory);
+        // The previous listing is handed back so unchanged files keep the
+        // details already parsed for them.
+        let previous = std::mem::take(&mut self.clips);
+        self.clips = clips::scan(&self.config.output.directory, &previous);
         self.last_scan = Instant::now();
 
         // Keep whatever was selected pointed at the same file, since the list is
@@ -175,13 +187,23 @@ impl RewindApp {
 
 impl eframe::App for RewindApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !self.themed {
+            theme::apply(ctx);
+            self.themed = true;
+        }
+
         self.pump_events();
 
-        // Stats arrive about once a second; repainting on that cadence keeps
-        // the display live without spinning the GPU on an idle window.
-        ctx.request_repaint_after(Duration::from_millis(500));
+        // Only the Status tab shows anything that changes on its own, and its
+        // numbers arrive about once a second. Everywhere else egui repaints on
+        // input alone, so an idle window costs nothing at all.
+        if self.tab == Tab::Status {
+            ctx.request_repaint_after(Duration::from_millis(900));
+        }
 
-        if self.last_scan.elapsed() > Duration::from_secs(10) {
+        // Rescanning is cheap now that unchanged files keep their details, but
+        // there is still no reason to do it while looking at another tab.
+        if self.tab == Tab::Clips && self.last_scan.elapsed() > Duration::from_secs(10) {
             self.refresh_clips();
         }
 
@@ -198,13 +220,13 @@ impl eframe::App for RewindApp {
                     if self.recording {
                         let elapsed = self.stats.recording_secs.unwrap_or(0.0);
                         ui.colored_label(
-                            egui::Color32::from_rgb(220, 80, 80),
+                            theme::BAD,
                             format!("● REC {}", clips::format_duration(elapsed)),
                         );
                     } else if self.recorder.is_some() {
-                        ui.colored_label(egui::Color32::from_rgb(120, 190, 120), "● capturing");
+                        ui.colored_label(theme::GOOD, "● capturing");
                     } else {
-                        ui.colored_label(egui::Color32::from_rgb(220, 80, 80), "● stopped");
+                        ui.colored_label(theme::BAD, "● stopped");
                     }
                 });
             });
@@ -217,11 +239,7 @@ impl eframe::App for RewindApp {
             // becoming permanent clutter.
             if let Some((message, is_error)) = self.status_message.clone() {
                 if self.status_shown_at.elapsed() < Duration::from_secs(8) {
-                    let colour = if is_error {
-                        egui::Color32::from_rgb(220, 100, 100)
-                    } else {
-                        ui.visuals().weak_text_color()
-                    };
+                    let colour = if is_error { theme::BAD } else { theme::GOOD };
                     ui.colored_label(colour, message);
                 } else {
                     self.status_message = None;
@@ -247,7 +265,7 @@ impl RewindApp {
 
         if self.recorder.is_none() {
             ui.colored_label(
-                egui::Color32::from_rgb(220, 100, 100),
+                theme::BAD,
                 "Capture is not running. Check the Settings tab, then restart.",
             );
             return;
@@ -289,10 +307,13 @@ impl RewindApp {
                 ui.end_row();
             });
 
-        ui.add_space(6.0);
         // Repeated frames are the normal result of a static screen, and saying
         // so avoids them reading as a fault.
-        ui.small("Repeated frames are expected when nothing on screen changes; the encoder spends almost nothing on them.");
+        theme::hint(
+            ui,
+            "Repeated frames are expected when nothing on screen changes; the encoder spends \
+             almost nothing on them.",
+        );
 
         ui.add_space(16.0);
         ui.horizontal(|ui| {
@@ -397,7 +418,12 @@ impl RewindApp {
     }
 
     fn settings_tab(&mut self, ui: &mut egui::Ui) {
-        let changed = settings::show(ui, &mut self.settings_draft);
+        let changed = settings::show(
+            ui,
+            &mut self.settings_draft,
+            &mut self.show_advanced,
+            &mut self.settings_cache,
+        );
         self.settings_dirty |= changed;
 
         ui.add_space(12.0);

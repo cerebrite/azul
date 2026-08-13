@@ -59,9 +59,15 @@ pub fn format_duration(seconds: f64) -> String {
 
 /// Lists the clips in `directory`, newest first.
 ///
+/// Reading a clip's details means parsing its sample tables, which is far too
+/// expensive to redo for every file on every rescan. `previous` is the last
+/// listing: any file whose size and timestamp are unchanged keeps the details
+/// already read for it, so a rescan of a settled folder costs one directory
+/// listing.
+///
 /// Files that cannot be parsed are still listed, without details: a recording
 /// still being written should appear rather than silently vanish.
-pub fn scan(directory: &Path) -> Vec<ClipEntry> {
+pub fn scan(directory: &Path, previous: &[ClipEntry]) -> Vec<ClipEntry> {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -77,16 +83,24 @@ pub fn scan(directory: &Path) -> Vec<ClipEntry> {
         .map(|entry| {
             let path = entry.path();
             let metadata = entry.metadata().ok();
+            let bytes = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
+            let modified = metadata
+                .and_then(|m| m.modified().ok())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+
+            let cached = previous
+                .iter()
+                .find(|c| c.path == path && c.bytes == bytes && c.modified == modified)
+                .and_then(|c| c.details.clone());
+
             ClipEntry {
                 name: path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
-                bytes: metadata.as_ref().map(|m| m.len()).unwrap_or(0),
-                modified: metadata
-                    .and_then(|m| m.modified().ok())
-                    .unwrap_or(SystemTime::UNIX_EPOCH),
-                details: read_details(&path),
+                bytes,
+                modified,
+                details: cached.or_else(|| read_details(&path)),
                 path,
             }
         })
@@ -159,6 +173,43 @@ mod tests {
 
     #[test]
     fn scanning_a_missing_directory_yields_nothing() {
-        assert!(scan(Path::new("this-directory-does-not-exist")).is_empty());
+        assert!(scan(Path::new("this-directory-does-not-exist"), &[]).is_empty());
+    }
+
+    /// An unchanged file must reuse the details already read for it, or every
+    /// rescan would reparse the whole folder.
+    #[test]
+    fn unchanged_files_reuse_cached_details() {
+        let dir = std::env::temp_dir().join("rewind_scan_cache_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fake.mp4");
+        // Not a real MP4, so parsing it always fails; if the cache is consulted
+        // the planted details survive, and if it is not they are lost.
+        std::fs::write(&path, b"not really an mp4").unwrap();
+
+        let first = scan(&dir, &[]);
+        let entry = first.iter().find(|c| c.path == path).unwrap();
+        assert!(entry.details.is_none(), "a bogus file should not parse");
+
+        let planted = vec![ClipEntry {
+            details: Some(ClipDetails {
+                duration_secs: 12.0,
+                width: 1920,
+                height: 1080,
+                frames: 720,
+                audio_tracks: vec!["Desktop".into()],
+            }),
+            ..entry.clone()
+        }];
+
+        let second = scan(&dir, &planted);
+        let reused = second.iter().find(|c| c.path == path).unwrap();
+        assert_eq!(
+            reused.details.as_ref().map(|d| d.duration_secs),
+            Some(12.0),
+            "details should have been reused rather than reparsed"
+        );
+
+        let _ = std::fs::remove_file(path);
     }
 }

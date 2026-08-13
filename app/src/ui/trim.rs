@@ -36,6 +36,10 @@ pub struct TrimState {
     texture_at: Option<f64>,
     decode_error: Option<String>,
     output_name: String,
+    /// Where the cut would land, cached against the in/out points it was
+    /// computed for. Working this out reopens and reparses the file, so doing
+    /// it every repaint would read the whole sample table sixty times a second.
+    snap: Option<(f64, f64, rewind_core::TrimPoints)>,
 }
 
 impl TrimState {
@@ -63,7 +67,24 @@ impl TrimState {
             texture_at: None,
             decode_error: None,
             output_name: format!("{stem}_trimmed"),
+            snap: None,
         }
+    }
+
+    /// Where a cut at the current in/out points would land, recomputed only
+    /// when those points actually move.
+    fn snap_points(&mut self, path: &Path) -> Option<rewind_core::TrimPoints> {
+        if let Some((start, end, points)) = &self.snap {
+            if (*start - self.start).abs() < f64::EPSILON
+                && (*end - self.end).abs() < f64::EPSILON
+            {
+                return Some(*points);
+            }
+        }
+
+        let points = rewind_core::trim::preview(path, self.start, self.end).ok()?;
+        self.snap = Some((self.start, self.end, points));
+        Some(points)
     }
 
     fn matches(&self, path: &Path) -> bool {
@@ -226,7 +247,7 @@ pub fn show(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut TrimState) -> Outco
     ui.add_space(6.0);
 
     // Where the cut will actually land, which is not always what was asked for.
-    let points = rewind_core::trim::preview(&clip.path, state.start, state.end).ok();
+    let points = state.snap_points(&clip.path);
     match &points {
         Some(points) if points.lead_in_secs() > 0.001 => {
             ui.colored_label(
