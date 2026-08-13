@@ -58,7 +58,7 @@ pub struct Encoder {
     in_flight: Vec<InFlight>,
     /// Presentation timestamps of frames still inside the encoder. Output comes
     /// back in decode order, so the smallest outstanding PTS is the DTS of the
-    /// next packet â€” correct both with and without B-frames.
+    /// next packet — correct both with and without B-frames.
     pending_pts: BinaryHeap<Reverse<i64>>,
     header: Vec<u8>,
 }

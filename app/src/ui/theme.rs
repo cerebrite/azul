@@ -29,8 +29,15 @@ const ACCENT: Color32 = Color32::from_rgb(0x4D, 0x9F, 0xF5);
 const ACCENT_DIM: Color32 = Color32::from_rgb(0x2E, 0x5C, 0x8F);
 /// Fill for a control that is armed and waiting for input.
 pub const ACCENT_FILL: Color32 = ACCENT_DIM;
-/// Fill for a toggle that is currently off, such as a muted audio track.
-pub const MUTED_FILL: Color32 = Color32::from_rgb(0x5C, 0x33, 0x33);
+
+/// Colours the hand-drawn panel rows use directly, since they paint rather than
+/// going through widgets.
+pub const TEXT_PRIMARY: Color32 = TEXT;
+pub const TEXT_SECONDARY: Color32 = TEXT_DIM;
+pub const ROW_HOVER: Color32 = Color32::from_rgb(0x24, 0x28, 0x2F);
+pub const DIVIDER: Color32 = Color32::from_rgb(0x2C, 0x31, 0x38);
+/// Background behind the header strip at the top of the panel.
+pub const HEADER: Color32 = Color32::from_rgb(0x22, 0x25, 0x2B);
 
 pub const GOOD: Color32 = Color32::from_rgb(0x63, 0xC9, 0x86);
 pub const WARN: Color32 = Color32::from_rgb(0xE0, 0xB0, 0x50);
@@ -128,4 +135,5 @@ pub fn section(ui: &mut egui::Ui, title: &str) {
     );
     ui.add_space(4.0);
 }
+
 

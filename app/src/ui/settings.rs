@@ -19,7 +19,7 @@ use super::keybind;
 use super::theme::{self, GOOD, WARN};
 
 /// Values that come from the system rather than the config, cached because
-/// gathering them means enumerating displays or walking the process table â€”
+/// gathering them means enumerating displays or walking the process table —
 /// far too expensive to repeat on every repaint.
 pub struct SettingsCache {
     monitors: Vec<(String, String)>,
@@ -49,11 +49,11 @@ impl SettingsCache {
                 .into_iter()
                 .map(|m| {
                     let label = format!(
-                        "{} ({}Ã—{}){}",
+                        "{} ({}×{}){}",
                         m.device_name,
                         m.width,
                         m.height,
-                        if m.is_primary { " â€” primary" } else { "" }
+                        if m.is_primary { " — primary" } else { "" }
                     );
                     (m.device_name, label)
                 })
@@ -247,7 +247,7 @@ fn buffer_section(ui: &mut egui::Ui, config: &mut Config, advanced: bool) -> boo
             ui,
             format!(
                 "How far back footage is held. Automatic keeps just enough for the clip length \
-                 above, currently {:.0}s â€” there is no reason to hold more in memory than a clip \
+                 above, currently {:.0}s — there is no reason to hold more in memory than a clip \
                  can reach.",
                 config.buffer.effective_length_secs()
             ),

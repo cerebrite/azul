@@ -28,4 +28,12 @@ eframe = { version = "0.31", default-features = false, features = [
 egui = "0.31"
 tray-icon = "0.19"
 
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+]
+
 

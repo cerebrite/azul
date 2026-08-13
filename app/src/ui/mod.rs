@@ -6,10 +6,14 @@
 
 mod clips;
 mod keybind;
+mod panel;
 mod settings;
 mod theme;
+mod thumbs;
+mod toast;
 mod tray;
 mod trim;
+mod window;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -24,10 +28,23 @@ use tray::{Tray, TrayCommand};
 use trim::TrimState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    Status,
-    Clips,
+enum View {
+    /// The list of everything you can do, which is what opens.
+    Home,
+    Gallery,
     Settings,
+    Statistics,
+}
+
+impl View {
+    fn title(self) -> &'static str {
+        match self {
+            View::Home => "rewind",
+            View::Gallery => "Gallery",
+            View::Settings => "Settings",
+            View::Statistics => "Statistics",
+        }
+    }
 }
 
 pub struct RewindApp {
@@ -38,7 +55,7 @@ pub struct RewindApp {
     recorder: Option<Recorder>,
     hotkeys: Option<HotkeyManager>,
 
-    tab: Tab,
+    view: View,
     stats: Stats,
     capture_size: Option<(u32, u32, f64)>,
     recording: bool,
@@ -53,6 +70,8 @@ pub struct RewindApp {
     show_advanced: bool,
     settings_cache: settings::SettingsCache,
     key_capture: keybind::Capture,
+    thumbnails: thumbs::Thumbnails,
+    toasts: toast::Toasts,
     tray: Option<Tray>,
     /// Set when Quit is chosen, so the close is not turned back into a hide.
     quitting: bool,
@@ -61,6 +80,8 @@ pub struct RewindApp {
     pending_since: Instant,
     /// Set by the global hotkey, acted on once a context is available.
     open_requested: bool,
+    /// This process's own window, looked up once it exists.
+    hwnd: Option<windows::Win32::Foundation::HWND>,
     /// Set once the style has been installed, which cannot happen before the
     /// first frame gives us a context.
     themed: bool,
@@ -70,8 +91,20 @@ pub struct RewindApp {
 }
 
 impl RewindApp {
-    pub fn new(config: Config, config_path: PathBuf) -> Self {
+    pub fn new(ctx: egui::Context, config: Config, config_path: PathBuf) -> Self {
         let (recorder, hotkeys, status) = start_capture(config.clone());
+
+        // Hotkeys and pipeline events are only read when a frame is drawn, so
+        // the loop is nudged whenever one arrives. That alone is not enough
+        // when the window is away — see `window` for why it is parked rather
+        // than hidden — but it keeps the response immediate rather than waiting
+        // for the next timed repaint.
+        if let Some(hotkeys) = &hotkeys {
+            wake_on(ctx.clone(), hotkeys.events.clone(), "rewind-hotkey-wake");
+        }
+        if let Some(recorder) = &recorder {
+            wake_on(ctx.clone(), recorder.events.clone(), "rewind-event-wake");
+        }
 
         Self {
             settings_draft: config.clone(),
@@ -80,7 +113,7 @@ impl RewindApp {
             config_path,
             recorder,
             hotkeys,
-            tab: Tab::Status,
+            view: View::Home,
             stats: Stats::default(),
             capture_size: None,
             recording: false,
@@ -91,13 +124,16 @@ impl RewindApp {
             show_advanced: false,
             settings_cache: settings::SettingsCache::default(),
             key_capture: keybind::Capture::default(),
-            tray: Tray::new()
+            thumbnails: thumbs::Thumbnails::default(),
+            toasts: toast::Toasts::default(),
+            tray: Tray::new(ctx)
                 .map_err(|e| log::warn!("tray icon unavailable: {e:#}"))
                 .ok(),
             quitting: false,
             pending_clip_secs: None,
             pending_since: Instant::now(),
             open_requested: false,
+            hwnd: None,
             themed: false,
             status_message: status.map(|s| (s, true)),
             status_shown_at: Instant::now(),
@@ -140,25 +176,40 @@ impl RewindApp {
                     }
                     Event::Stats(stats) => self.stats = stats,
                     Event::ClipSaved(info) => {
-                        messages.push((
-                            format!(
-                                "Saved {} ({:.1}s)",
-                                info.path
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_default(),
-                                info.duration_secs
-                            ),
-                            false,
-                        ));
+                        let name = info
+                            .path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        // The on-screen notice is the only feedback there is
+                        // when the window is hidden, which is the usual case.
+                        self.toasts.show(
+                            toast::Kind::Saved,
+                            format!("Clipped the last {:.0} seconds", info.duration_secs),
+                            format!("{name} · {:.0} MB", info.bytes as f64 / 1_048_576.0),
+                        );
+                        messages.push((format!("Saved {name} ({:.1}s)", info.duration_secs), false));
                         rescan = true;
                     }
                     Event::RecordingStarted(_) => {
                         self.recording = true;
+                        self.toasts.show(
+                            toast::Kind::Recording,
+                            "Recording started",
+                            format!(
+                                "{} to stop",
+                                keybind::describe(&self.config.hotkeys.toggle_recording)
+                            ),
+                        );
                         messages.push(("Recording started".into(), false));
                     }
                     Event::RecordingStopped(info) => {
                         self.recording = false;
+                        self.toasts.show(
+                            toast::Kind::Saved,
+                            format!("Recording saved · {:.0}s", info.duration_secs),
+                            format!("{:.0} MB", info.bytes as f64 / 1_048_576.0),
+                        );
                         messages.push((
                             format!("Recording saved ({:.1}s)", info.duration_secs),
                             false,
@@ -168,12 +219,21 @@ impl RewindApp {
                     Event::ClipPending { seconds_remaining } => {
                         self.pending_clip_secs = Some(seconds_remaining);
                         self.pending_since = Instant::now();
+                        self.toasts.show(
+                            toast::Kind::Pending,
+                            "Clipping…",
+                            format!("Capturing {seconds_remaining:.0}s more, then saving"),
+                        );
                         messages.push((
                             format!("Clip will save in {seconds_remaining:.0}s"),
                             false,
                         ));
                     }
-                    Event::Failed(message) => messages.push((message, true)),
+                    Event::Failed(message) => {
+                        self.toasts
+                            .show(toast::Kind::Problem, "Something went wrong", message.clone());
+                        messages.push((message, true));
+                    }
                     Event::Stopped => {}
                 }
             }
@@ -203,7 +263,13 @@ impl RewindApp {
 
         for command in tray.poll() {
             match command {
-                TrayCommand::Show => show_window(ctx),
+                TrayCommand::Show => {
+                    if let Some(hwnd) = self.hwnd.or_else(window::find_main_window) {
+                        self.hwnd = Some(hwnd);
+                        window::restore(hwnd);
+                    }
+                    ctx.request_repaint();
+                }
                 TrayCommand::SaveClip => {
                     if let Some(recorder) = &self.recorder {
                         recorder.save_clip();
@@ -238,6 +304,11 @@ impl RewindApp {
         self.selected_clip = previously.and_then(|path| {
             self.clips.iter().position(|c| c.path == path)
         });
+
+        // Drop thumbnails for clips that are gone, so a long session of saving
+        // and deleting does not accumulate textures.
+        let paths: Vec<PathBuf> = self.clips.iter().map(|c| c.path.clone()).collect();
+        self.thumbnails.retain_existing(&paths);
     }
 }
 
@@ -246,6 +317,12 @@ impl eframe::App for RewindApp {
         if !self.themed {
             theme::apply(ctx);
             self.themed = true;
+        }
+
+        // The handle is found once the window exists, and kept for the life of
+        // the application.
+        if self.hwnd.is_none() {
+            self.hwnd = window::find_main_window();
         }
 
         self.pump_events();
@@ -257,15 +334,27 @@ impl eframe::App for RewindApp {
         }
 
         if std::mem::take(&mut self.open_requested) {
-            show_window(ctx);
+            self.show_window(ctx);
         }
 
-        // Closing the window hides it instead: a replay buffer is only useful
+        // Closing the window parks it instead: a replay buffer is only useful
         // while it is running, and the tray menu is where quitting lives.
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.tray.is_some() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.note("Still running in the notification area. Right-click the icon to quit.", false);
+            if let Some(hwnd) = self.hwnd {
+                window::hide(hwnd);
+            }
+            self.note(
+                "Still running in the notification area. Right-click the icon to quit.",
+                false,
+            );
+        }
+
+        // Parked off-screen there is nothing to draw, but the loop still has to
+        // turn over so hotkeys, the tray and notifications keep working.
+        let parked = self.hwnd.is_some_and(window::is_hidden);
+        if parked {
+            ctx.request_repaint_after(Duration::from_millis(120));
         }
 
         // A pending save has a countdown to run down, and the hotkey capture
@@ -274,244 +363,353 @@ impl eframe::App for RewindApp {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
-        // Only the Status tab shows anything that changes on its own, and its
-        // numbers arrive about once a second. Everywhere else egui repaints on
-        // input alone, so an idle window costs nothing at all.
-        if self.tab == Tab::Status {
+        // The home list shows live figures, and a pending save counts down.
+        // Elsewhere egui repaints on input alone, so an idle window is free.
+        if self.view == View::Home || self.view == View::Statistics {
             ctx.request_repaint_after(Duration::from_millis(900));
         }
 
-        // Rescanning is cheap now that unchanged files keep their details, but
-        // there is still no reason to do it while looking at another tab.
-        if self.tab == Tab::Clips && self.last_scan.elapsed() > Duration::from_secs(10) {
+        if self.view != View::Settings && self.last_scan.elapsed() > Duration::from_secs(10) {
             self.refresh_clips();
         }
 
-        egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.heading("rewind");
-                ui.add_space(16.0);
-                ui.selectable_value(&mut self.tab, Tab::Status, "Status");
-                ui.selectable_value(&mut self.tab, Tab::Clips, "Clips");
-                ui.selectable_value(&mut self.tab, Tab::Settings, "Settings");
+        self.thumbnails.begin_frame();
+        self.toasts.update(ctx);
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.recording {
-                        let elapsed = self.stats.recording_secs.unwrap_or(0.0);
-                        ui.colored_label(
-                            theme::BAD,
-                            format!("● REC {}", clips::format_duration(elapsed)),
-                        );
-                    } else if self.recorder.is_some() {
-                        ui.colored_label(theme::GOOD, "● capturing");
-                    } else {
-                        ui.colored_label(theme::BAD, "● stopped");
+        egui::TopBottomPanel::top("header")
+            .exact_height(52.0)
+            .frame(egui::Frame::NONE.fill(theme::HEADER))
+            .show(ctx, |ui| {
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(16.0);
+
+                    // Anything but home gets a way back, in place of tabs.
+                    if self.view != View::Home && ui.button("‹  Back").clicked() {
+                        self.view = View::Home;
+                    }
+
+                    ui.label(
+                        egui::RichText::new(self.view.title())
+                            .size(17.0)
+                            .strong()
+                            .color(theme::TEXT_PRIMARY),
+                    );
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(14.0);
+                        if self.recording {
+                            let elapsed = self.stats.recording_secs.unwrap_or(0.0);
+                            ui.colored_label(
+                                theme::BAD,
+                                format!("● REC {}", clips::format_duration(elapsed)),
+                            );
+                        } else if self.stats.buffer_paused {
+                            ui.colored_label(theme::WARN, "● paused");
+                        } else if self.recorder.is_some() {
+                            ui.colored_label(theme::GOOD, "● capturing");
+                        } else {
+                            ui.colored_label(theme::BAD, "● stopped");
+                        }
+                    });
+                });
+            });
+
+        egui::TopBottomPanel::bottom("status")
+            .exact_height(30.0)
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    // A message stays a few seconds, long enough to read without
+                    // becoming permanent clutter.
+                    if let Some((message, is_error)) = self.status_message.clone() {
+                        if self.status_shown_at.elapsed() < Duration::from_secs(8) {
+                            let colour = if is_error { theme::BAD } else { theme::TEXT_SECONDARY };
+                            ui.colored_label(colour, message);
+                        } else {
+                            self.status_message = None;
+                        }
                     }
                 });
             });
-            ui.add_space(4.0);
-        });
 
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.add_space(2.0);
-            // A message stays for a few seconds, long enough to read without
-            // becoming permanent clutter.
-            if let Some((message, is_error)) = self.status_message.clone() {
-                if self.status_shown_at.elapsed() < Duration::from_secs(8) {
-                    let colour = if is_error { theme::BAD } else { theme::GOOD };
-                    ui.colored_label(colour, message);
-                } else {
-                    self.status_message = None;
-                    ui.label("");
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.add_space(6.0);
+            match self.view {
+                View::Home => {
+                    if self.recorder.is_none() {
+                        ui.add_space(10.0);
+                        ui.colored_label(
+                            theme::BAD,
+                            "Capture is not running. Check Settings, then restart rewind.",
+                        );
+                    }
+                    self.home_view(ui);
                 }
-            } else {
-                ui.label("");
+                View::Gallery => self.gallery_view(ui),
+                View::Settings => self.settings_view(ui),
+                View::Statistics => self.statistics_view(ui),
             }
-            ui.add_space(2.0);
-        });
-
-        egui::CentralPanel::default().show(ctx, |ui| match self.tab {
-            Tab::Status => self.status_tab(ui),
-            Tab::Clips => self.clips_tab(ui),
-            Tab::Settings => self.settings_tab(ui),
         });
     }
 }
 
 impl RewindApp {
-    fn status_tab(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(8.0);
+    fn home_view(&mut self, ui: &mut egui::Ui) {
+        // Gallery strip.
+        let gallery = panel::row(
+            ui,
+            panel::Icon::Gallery,
+            "Gallery",
+            &format!("{} clip(s)", self.clips.len()),
+            panel::Trailing::Chevron,
+        );
+        if gallery.clicked() {
+            self.view = View::Gallery;
+        }
 
-        if self.recorder.is_none() {
-            ui.colored_label(
-                theme::BAD,
-                "Capture is not running. Check the Settings tab, then restart.",
+        self.thumbnail_strip(ui);
+        panel::divider(ui);
+
+        // Recording.
+        let recording_state = if self.recording {
+            format!(
+                "{} — recording",
+                clips::format_duration(self.stats.recording_secs.unwrap_or(0.0))
+            )
+        } else {
+            format!("{} — start", keybind::describe(&self.config.hotkeys.toggle_recording))
+        };
+        let record = panel::row(
+            ui,
+            panel::Icon::Record,
+            "Record",
+            &recording_state,
+            panel::Trailing::State {
+                text: if self.recording { "On" } else { "Off" },
+                on: self.recording,
+            },
+        );
+        if record.clicked() {
+            if let Some(recorder) = &self.recorder {
+                recorder.toggle_recording();
+            }
+        }
+
+        // Instant replay.
+        let replay_state = if self.stats.buffer_paused {
+            "Paused".to_string()
+        } else if self.config.buffer.after_secs > 0.0 {
+            format!(
+                "{} — save {:.0}s before and {:.0}s after",
+                keybind::describe(&self.config.hotkeys.save_clip),
+                self.config.buffer.clip_secs,
+                self.config.buffer.after_secs
+            )
+        } else {
+            format!(
+                "{} — save last {:.0} secs",
+                keybind::describe(&self.config.hotkeys.save_clip),
+                self.config.buffer.clip_secs
+            )
+        };
+
+        let replay = panel::row(
+            ui,
+            panel::Icon::Replay,
+            "Instant replay",
+            &replay_state,
+            panel::Trailing::State {
+                text: if self.stats.buffer_paused { "Off" } else { "On" },
+                on: !self.stats.buffer_paused,
+            },
+        );
+        if replay.clicked() {
+            if let Some(recorder) = &self.recorder {
+                recorder.set_buffer_paused(!self.stats.buffer_paused);
+            }
+        }
+
+        // Saving is a separate row rather than a click on the one above,
+        // because turning the buffer off and saving from it are easy to
+        // confuse and one of them loses footage.
+        let ready = self.stats.buffered_secs > 0.5 && !self.stats.buffer_paused;
+        let save_detail = match self.pending_clip_secs {
+            Some(total) => {
+                let left = (total - self.pending_since.elapsed().as_secs_f64()).max(0.0);
+                format!("Capturing {left:.0}s more…")
+            }
+            None if ready => format!("{:.0}s buffered and ready", self.stats.buffered_secs),
+            None if self.stats.buffer_paused => "Instant replay is off".to_string(),
+            None => "Filling the buffer…".to_string(),
+        };
+        let save = panel::row(
+            ui,
+            panel::Icon::Replay,
+            "Save a clip now",
+            &save_detail,
+            panel::Trailing::None,
+        );
+        if save.clicked() && ready {
+            if let Some(recorder) = &self.recorder {
+                recorder.save_clip();
+            }
+        }
+
+        panel::divider(ui);
+
+        // One row per audio track, so muting is a single click.
+        for (index, muted) in self.stats.muted_tracks.clone().into_iter().enumerate() {
+            let name = self
+                .config
+                .audio
+                .tracks
+                .get(index)
+                .map(|t| t.name.clone())
+                .unwrap_or_else(|| format!("Track {}", index + 1));
+
+            let row = panel::row(
+                ui,
+                panel::Icon::Microphone,
+                &name,
+                if muted {
+                    "Muted — recorded as silence"
+                } else {
+                    "Capturing"
+                },
+                panel::Trailing::State {
+                    text: if muted { "Off" } else { "On" },
+                    on: !muted,
+                },
             );
+            if row.clicked() {
+                if let Some(recorder) = &self.recorder {
+                    recorder.set_track_muted(index, !muted);
+                }
+            }
+        }
+
+        panel::divider(ui);
+
+        let settings = panel::row(
+            ui,
+            panel::Icon::Settings,
+            "Settings",
+            "Quality, buffer, audio sources and hotkeys",
+            panel::Trailing::Chevron,
+        );
+        if settings.clicked() {
+            self.view = View::Settings;
+        }
+
+        let capture_detail = match self.capture_size {
+            Some((w, h, fps)) => format!(
+                "{w}×{h} at {fps:.0} fps · {:.1} Mb/s · {:.0}s buffered",
+                self.stats.bitrate_mbps, self.stats.buffered_secs
+            ),
+            None => "Starting…".to_string(),
+        };
+        let stats = panel::row(
+            ui,
+            panel::Icon::Statistics,
+            "Statistics",
+            &capture_detail,
+            panel::Trailing::Chevron,
+        );
+        if stats.clicked() {
+            self.view = View::Statistics;
+        }
+    }
+
+    /// The strip of clip thumbnails under the gallery row.
+    fn thumbnail_strip(&mut self, ui: &mut egui::Ui) {
+        if self.clips.is_empty() {
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new("No clips yet — press the hotkey during something worth keeping.")
+                    .small()
+                    .color(theme::TEXT_SECONDARY),
+            );
+            ui.add_space(6.0);
             return;
         }
 
-        egui::Grid::new("capture")
-            .num_columns(2)
-            .spacing([24.0, 6.0])
+        ui.add_space(4.0);
+        egui::ScrollArea::horizontal()
+            .id_salt("thumbnails")
+            .max_height(84.0)
             .show(ui, |ui| {
-                ui.label("Capturing");
-                match self.capture_size {
-                    Some((w, h, fps)) => ui.label(format!("{w}×{h} at {fps:.0} fps")),
-                    None => ui.label("starting…"),
-                };
-                ui.end_row();
-
-                ui.label("Buffered");
-                ui.label(format!(
-                    "{:.0}s  ({:.0} MB video, {:.0} MB audio)",
-                    self.stats.buffered_secs,
-                    self.stats.buffered_bytes as f64 / 1_048_576.0,
-                    self.stats.audio_buffered_bytes as f64 / 1_048_576.0,
-                ));
-                ui.end_row();
-
-                ui.label("Bitrate");
-                ui.label(format!("{:.1} Mb/s", self.stats.bitrate_mbps));
-                ui.end_row();
-
-                ui.label("Audio tracks");
-                ui.label(self.stats.audio_tracks.to_string());
-                ui.end_row();
-
-                ui.label("Frames");
-                ui.label(format!(
-                    "{} encoded, {} repeated, {} dropped by the compositor",
-                    self.stats.encoded_frames, self.stats.duplicated_frames, self.stats.dropped_frames
-                ));
-                ui.end_row();
-            });
-
-        // Repeated frames are the normal result of a static screen, and saying
-        // so avoids them reading as a fault.
-        theme::hint(
-            ui,
-            "Repeated frames are expected when nothing on screen changes; the encoder spends \
-             almost nothing on them.",
-        );
-
-        ui.add_space(14.0);
-
-        if let Some(total) = self.pending_clip_secs {
-            let remaining = (total - self.pending_since.elapsed().as_secs_f64()).max(0.0);
-            ui.colored_label(
-                theme::WARN,
-                format!("Capturing {remaining:.0}s more, then the clip saves…"),
-            );
-            ui.add_space(6.0);
-        }
-
-        ui.horizontal(|ui| {
-            let buffer_ready = self.stats.buffered_secs > 0.5 && !self.stats.buffer_paused;
-            let save_label = if self.config.buffer.after_secs > 0.0 {
-                format!(
-                    "Save clip ({:.0}s + {:.0}s)",
-                    self.config.buffer.clip_secs, self.config.buffer.after_secs
-                )
-            } else {
-                format!("Save last {:.0}s", self.config.buffer.clip_secs)
-            };
-
-            if ui
-                .add_enabled(buffer_ready, egui::Button::new(save_label))
-                .clicked()
-            {
-                if let Some(recorder) = &self.recorder {
-                    recorder.save_clip();
-                }
-            }
-
-            let label = if self.recording {
-                "Stop recording"
-            } else {
-                "Start recording"
-            };
-            if ui.button(label).clicked() {
-                if let Some(recorder) = &self.recorder {
-                    recorder.toggle_recording();
-                }
-            }
-
-            let pause_label = if self.stats.buffer_paused {
-                "Resume clipping"
-            } else {
-                "Pause clipping"
-            };
-            if ui.button(pause_label).clicked() {
-                if let Some(recorder) = &self.recorder {
-                    recorder.set_buffer_paused(!self.stats.buffer_paused);
-                }
-            }
-        });
-
-        if self.stats.buffer_paused {
-            theme::hint(
-                ui,
-                "The buffer is not filling. Capture and encoding are still running, so resuming \
-                 is instant.",
-            );
-        }
-
-        // Muting a track is the thing most likely to be wanted in a hurry, so
-        // it lives here rather than in settings.
-        if !self.stats.muted_tracks.is_empty() {
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.label("Audio");
-                for (index, muted) in self.stats.muted_tracks.clone().into_iter().enumerate() {
-                    let name = self
-                        .config
-                        .audio
-                        .tracks
-                        .get(index)
-                        .map(|t| t.name.clone())
-                        .unwrap_or_else(|| format!("Track {}", index + 1));
-
-                    let label = if muted {
-                        format!("{name}: muted")
-                    } else {
-                        format!("{name}: on")
-                    };
-                    let mut button = egui::Button::new(label);
-                    if muted {
-                        button = button.fill(theme::MUTED_FILL);
+                ui.horizontal(|ui| {
+                    for index in 0..self.clips.len().min(12) {
+                        self.thumbnail(ui, index);
                     }
-                    if ui.add(button).clicked() {
-                        if let Some(recorder) = &self.recorder {
-                            recorder.set_track_muted(index, !muted);
-                        }
-                    }
-                }
+                });
             });
-            theme::hint(
-                ui,
-                "A muted track keeps its place in the clip as silence, so the other tracks stay \
-                 in sync.",
-            );
-        }
-
-        ui.add_space(12.0);
-        ui.separator();
-        ui.add_space(8.0);
-        ui.label(format!(
-            "{} saves a clip · {} records · {} opens this window",
-            keybind::describe(&self.config.hotkeys.save_clip),
-            keybind::describe(&self.config.hotkeys.toggle_recording),
-            keybind::describe(&self.config.hotkeys.open_window)
-        ));
-        ui.label(format!(
-            "Clips go to {}",
-            self.config.output.directory.display()
-        ));
+        ui.add_space(6.0);
     }
 
-    fn clips_tab(&mut self, ui: &mut egui::Ui) {
+    fn thumbnail(&mut self, ui: &mut egui::Ui, index: usize) {
+        let size = egui::vec2(126.0, 74.0);
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+
+        let path = self.clips[index].path.clone();
+        let texture = self.thumbnails.get(ui.ctx(), &path);
+
+        let painter = ui.painter();
+        match texture {
+            Some(texture) => {
+                painter.image(
+                    texture.id(),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            }
+            None => {
+                painter.rect_filled(rect, egui::CornerRadius::same(4), theme::ROW_HOVER);
+            }
+        }
+
+        painter.rect_stroke(
+            rect,
+            egui::CornerRadius::same(4),
+            egui::Stroke::new(
+                if response.hovered() { 2.0 } else { 1.0 },
+                if response.hovered() {
+                    theme::GOOD
+                } else {
+                    theme::DIVIDER
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+
+        // Duration in the corner, the way a video thumbnail always shows it.
+        let duration = self.clips[index].duration_text();
+        let label_pos = egui::pos2(rect.min.x + 5.0, rect.min.y + 5.0);
+        let galley = painter.layout_no_wrap(
+            duration,
+            egui::FontId::new(11.0, egui::FontFamily::Proportional),
+            egui::Color32::WHITE,
+        );
+        painter.rect_filled(
+            egui::Rect::from_min_size(label_pos, galley.size() + egui::vec2(8.0, 4.0)),
+            egui::CornerRadius::same(3),
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 190),
+        );
+        painter.galley(label_pos + egui::vec2(4.0, 2.0), galley, egui::Color32::WHITE);
+
+        if response.clicked() {
+            self.selected_clip = Some(index);
+            self.trim = TrimState::for_clip(&self.clips[index]);
+            self.view = View::Gallery;
+        }
+
         ui.add_space(6.0);
+    }
+
+    fn gallery_view(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if ui.button("Refresh").clicked() {
                 self.refresh_clips();
@@ -530,7 +728,7 @@ impl RewindApp {
 
         egui::SidePanel::left("clip_list")
             .resizable(true)
-            .default_width(320.0)
+            .default_width(300.0)
             .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for index in 0..self.clips.len() {
@@ -562,7 +760,8 @@ impl RewindApp {
         match outcome {
             trim::Outcome::None => {}
             trim::Outcome::Exported(message) => {
-                self.note(message, false);
+                self.note(message.clone(), false);
+                self.toasts.show(toast::Kind::Saved, "Clip exported", message);
                 self.refresh_clips();
             }
             trim::Outcome::Failed(message) => self.note(message, true),
@@ -571,7 +770,103 @@ impl RewindApp {
         }
     }
 
-    fn settings_tab(&mut self, ui: &mut egui::Ui) {
+    fn statistics_view(&mut self, ui: &mut egui::Ui) {
+        egui::Grid::new("capture")
+            .num_columns(2)
+            .spacing([28.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Capturing");
+                match self.capture_size {
+                    Some((w, h, fps)) => ui.label(format!("{w}×{h} at {fps:.0} fps")),
+                    None => ui.label("starting…"),
+                };
+                ui.end_row();
+
+                ui.label("Buffered");
+                ui.label(format!(
+                    "{:.0}s  ({:.0} MB video, {:.0} MB audio)",
+                    self.stats.buffered_secs,
+                    self.stats.buffered_bytes as f64 / 1_048_576.0,
+                    self.stats.audio_buffered_bytes as f64 / 1_048_576.0,
+                ));
+                ui.end_row();
+
+                ui.label("Bitrate");
+                ui.label(format!("{:.1} Mb/s", self.stats.bitrate_mbps));
+                ui.end_row();
+
+                ui.label("Audio tracks");
+                ui.label(self.stats.audio_tracks.to_string());
+                ui.end_row();
+
+                ui.label("Frames");
+                ui.label(format!(
+                    "{} encoded, {} repeated, {} dropped by the compositor",
+                    self.stats.encoded_frames,
+                    self.stats.duplicated_frames,
+                    self.stats.dropped_frames
+                ));
+                ui.end_row();
+            });
+
+        // Repeated frames are the normal result of a static screen, and saying
+        // so avoids them reading as a fault.
+        theme::hint(
+            ui,
+            "Repeated frames are expected when nothing on screen changes; the encoder spends \
+             almost nothing on them.",
+        );
+
+        ui.add_space(12.0);
+        ui.separator();
+        ui.add_space(8.0);
+        ui.label(format!(
+            "{} saves a clip · {} records · {} opens this window",
+            keybind::describe(&self.config.hotkeys.save_clip),
+            keybind::describe(&self.config.hotkeys.toggle_recording),
+            keybind::describe(&self.config.hotkeys.open_window)
+        ));
+        ui.label(format!(
+            "Clips go to {}",
+            self.config.output.directory.display()
+        ));
+    }
+
+    fn settings_view(&mut self, ui: &mut egui::Ui) {
+        egui::TopBottomPanel::bottom("settings_actions")
+            .exact_height(46.0)
+            .show_inside(ui, |ui| {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(self.settings_dirty, egui::Button::new("Save settings"))
+                        .clicked()
+                    {
+                        match self.settings_draft.save(&self.config_path) {
+                            Ok(()) => {
+                                self.config = self.settings_draft.clone();
+                                self.settings_dirty = false;
+                                self.note(
+                                    "Settings saved. Restart rewind for capture and encoder \
+                                     changes to take effect.",
+                                    false,
+                                );
+                                self.refresh_clips();
+                            }
+                            Err(e) => self.note(format!("Could not save settings: {e:#}"), true),
+                        }
+                    }
+
+                    if ui
+                        .add_enabled(self.settings_dirty, egui::Button::new("Discard changes"))
+                        .clicked()
+                    {
+                        self.settings_draft = self.config.clone();
+                        self.settings_dirty = false;
+                    }
+                });
+            });
+
         let changed = settings::show(
             ui,
             &mut self.settings_draft,
@@ -580,41 +875,6 @@ impl RewindApp {
             &mut self.key_capture,
         );
         self.settings_dirty |= changed;
-
-        ui.add_space(12.0);
-        ui.separator();
-        ui.add_space(8.0);
-
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(self.settings_dirty, egui::Button::new("Save settings"))
-                .clicked()
-            {
-                match self.settings_draft.save(&self.config_path) {
-                    Ok(()) => {
-                        self.config = self.settings_draft.clone();
-                        self.settings_dirty = false;
-                        self.note(
-                            "Settings saved. Restart rewind for capture and encoder changes to take effect.",
-                            false,
-                        );
-                        self.refresh_clips();
-                    }
-                    Err(e) => self.note(format!("Could not save settings: {e:#}"), true),
-                }
-            }
-
-            if ui
-                .add_enabled(self.settings_dirty, egui::Button::new("Discard changes"))
-                .clicked()
-            {
-                self.settings_draft = self.config.clone();
-                self.settings_dirty = false;
-            }
-        });
-
-        ui.add_space(6.0);
-        ui.small(format!("Stored at {}", self.config_path.display()));
     }
 }
 
@@ -652,22 +912,67 @@ fn start_capture(config: Config) -> (Option<Recorder>, Option<HotkeyManager>, Op
     }
 }
 
-/// Brings the window back from the notification area and puts it in front.
+/// Wakes the interface whenever something arrives on `source`.
 ///
-/// All three commands are needed: the window may be hidden, minimised, or
-/// simply behind whatever is being played.
-fn show_window(ctx: &egui::Context) {
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+/// The receiver is only peeked at, never consumed: the next frame does the
+/// actual reading. Blocking here is what makes it work with no window on
+/// screen, since a hidden window is never asked to redraw on its own.
+fn wake_on<T: Send + 'static>(
+    ctx: egui::Context,
+    source: crossbeam_channel::Receiver<T>,
+    name: &str,
+) {
+    let spawned = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            // `Select::ready` blocks until a message is waiting but does not
+            // take it, which is what leaves the message for the next frame.
+            let mut select = crossbeam_channel::Select::new();
+            select.recv(&source);
+
+            loop {
+                select.ready();
+
+                // A closed channel reports ready forever with nothing in it,
+                // which would spin. That only happens on shutdown.
+                if source.is_empty() {
+                    break;
+                }
+
+                ctx.request_repaint();
+                // The woken frame drains the channel; pausing briefly avoids
+                // spinning in the gap between the wake and that frame.
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        });
+
+    if let Err(e) = spawned {
+        log::warn!("could not start the {name} thread: {e}");
+    }
+}
+
+impl RewindApp {
+    /// Brings the window back from wherever it was: parked, minimised, or
+    /// simply behind whatever is being played.
+    fn show_window(&mut self, ctx: &egui::Context) {
+        if let Some(hwnd) = self.hwnd.or_else(window::find_main_window) {
+            self.hwnd = Some(hwnd);
+            window::restore(hwnd);
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
 }
 
 /// Opens the window.
 pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([980.0, 640.0])
-            .with_min_inner_size([720.0, 480.0])
+            // A tall, narrow panel, like the overlay it is modelled on. Wide
+            // enough for the gallery strip, narrow enough to sit beside a game.
+            .with_inner_size([560.0, 760.0])
+            .with_min_inner_size([520.0, 560.0])
             .with_title("rewind"),
         ..Default::default()
     };
@@ -675,7 +980,13 @@ pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
     eframe::run_native(
         "rewind",
         options,
-        Box::new(move |_cc| Ok(Box::new(RewindApp::new(config, config_path)))),
+        Box::new(move |cc| {
+            Ok(Box::new(RewindApp::new(
+                cc.egui_ctx.clone(),
+                config,
+                config_path,
+            )))
+        }),
     )
     .map_err(|e| anyhow::anyhow!("could not open the window: {e}"))
 }
