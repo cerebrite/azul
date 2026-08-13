@@ -495,6 +495,7 @@ dependencies = [
  "crossbeam-channel",
  "log",
  "parking_lot",
+ "rewind-audio",
  "rewind-capture",
  "rewind-mux",
  "rewind-nvenc",

@@ -16,6 +16,10 @@ pub struct StoredPacket {
     pub pts: i64,
     pub dts: i64,
     pub is_keyframe: bool,
+    /// Performance-counter time of the captured frame, in 100ns units. Video
+    /// timestamps are frame indices, which say nothing about when a frame
+    /// happened; this is what audio is aligned against.
+    pub wall_100ns: i64,
 }
 
 impl StoredPacket {
@@ -177,6 +181,82 @@ impl PacketRing {
     }
 }
 
+/// One encoded audio frame.
+#[derive(Debug, Clone)]
+pub struct AudioPacket {
+    pub data: Vec<u8>,
+    /// Performance-counter time of the first sample, in 100ns units.
+    pub wall_100ns: i64,
+    /// Samples per channel this packet codes.
+    pub frames: u32,
+}
+
+/// A ring of encoded audio.
+///
+/// Simpler than the video ring: every AAC frame decodes on its own, so there is
+/// no group structure to preserve and eviction is purely by age.
+pub struct AudioRing {
+    packets: VecDeque<AudioPacket>,
+    target_100ns: i64,
+    bytes: usize,
+    byte_limit: usize,
+}
+
+impl AudioRing {
+    pub fn new(target_duration_secs: f64, byte_limit: usize) -> Self {
+        Self {
+            packets: VecDeque::new(),
+            target_100ns: (target_duration_secs * 10_000_000.0) as i64,
+            bytes: 0,
+            byte_limit,
+        }
+    }
+
+    pub fn push(&mut self, packet: AudioPacket) {
+        self.bytes += packet.data.len();
+        self.packets.push_back(packet);
+
+        let Some(newest) = self.packets.back().map(|p| p.wall_100ns) else {
+            return;
+        };
+
+        while let Some(front) = self.packets.front() {
+            let too_old = newest - front.wall_100ns > self.target_100ns;
+            if !too_old && self.bytes <= self.byte_limit {
+                break;
+            }
+            // Keep at least one packet so the track never vanishes entirely.
+            if self.packets.len() <= 1 {
+                break;
+            }
+            if let Some(dropped) = self.packets.pop_front() {
+                self.bytes -= dropped.data.len();
+            }
+        }
+    }
+
+    /// Every packet whose audio ends at or after `from_100ns`.
+    pub fn since(&self, from_100ns: i64) -> Vec<AudioPacket> {
+        self.packets
+            .iter()
+            .filter(|p| p.wall_100ns >= from_100ns)
+            .cloned()
+            .collect()
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub fn len(&self) -> usize {
+        self.packets.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.packets.is_empty()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +270,7 @@ mod tests {
                 pts: i,
                 dts: i,
                 is_keyframe: i % gop == 0,
+                wall_100ns: i * 166_667,
             });
         }
     }
@@ -203,6 +284,7 @@ mod tests {
                 pts: i,
                 dts: i,
                 is_keyframe: false,
+                wall_100ns: i * 166_667,
             });
         }
         assert!(ring.is_empty(), "non-keyframes were kept with no keyframe to decode from");

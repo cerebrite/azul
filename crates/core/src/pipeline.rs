@@ -11,12 +11,13 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
+use rewind_audio::{now_100ns, AudioTrack};
 use rewind_capture::{targets, CaptureOptions, CaptureTarget, Capturer, D3dDevice, Nv12Converter};
 use rewind_nvenc::{Encoder, EncoderConfig};
 
-use crate::clip::{self, ClipInfo, VideoInfo};
+use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
 use crate::config::Config;
-use crate::ring::{PacketRing, StoredPacket};
+use crate::ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -51,6 +52,8 @@ pub struct Stats {
     /// Frames the compositor produced that were superseded before pickup.
     pub dropped_frames: u64,
     pub bitrate_mbps: f64,
+    pub audio_tracks: usize,
+    pub audio_buffered_bytes: usize,
 }
 
 /// Handle to a running capture thread.
@@ -172,6 +175,8 @@ fn run(
                 duplicated_frames: pipeline.duplicated_frames,
                 dropped_frames: pipeline.capturer.dropped_frames(),
                 bitrate_mbps: bytes_since_stats as f64 * 8.0 / elapsed / 1_000_000.0,
+                audio_tracks: pipeline.audio.len(),
+                audio_buffered_bytes: pipeline.audio.iter().map(|c| c.ring.bytes()).sum(),
             }));
             bytes_since_stats = 0;
             last_stats = now;
@@ -195,10 +200,55 @@ fn run(
             pts: packet.pts,
             dts: packet.dts,
             is_keyframe: packet.is_keyframe,
+            wall_100ns: now_100ns(),
         });
     }
+    pipeline.flush_audio();
 
     Ok(())
+}
+
+/// One audio source plus the ring holding its encoded output.
+struct AudioChannel {
+    track: AudioTrack,
+    ring: AudioRing,
+    config: Vec<u8>,
+}
+
+/// Starts every configured audio source.
+///
+/// A source that cannot start is reported and skipped. A missing microphone, or
+/// a game that is not running yet, must not stop the replay buffer, which is
+/// the part the user actually depends on.
+fn start_audio(config: &Config) -> Vec<AudioChannel> {
+    if !config.audio.enabled {
+        return Vec::new();
+    }
+
+    let mut channels = Vec::new();
+    for wanted in &config.audio.tracks {
+        match AudioTrack::new(wanted.name.clone(), wanted.source.clone(), wanted.bitrate) {
+            Ok(track) => {
+                let config_bytes = track.audio_specific_config().unwrap_or_default();
+                log::info!(
+                    "audio track {:?} at {} Hz from {:?}",
+                    wanted.name,
+                    track.sample_rate(),
+                    wanted.source
+                );
+                channels.push(AudioChannel {
+                    track,
+                    ring: AudioRing::new(
+                        config.buffer.length_secs,
+                        config.memory_limit_bytes() / 8,
+                    ),
+                    config: config_bytes,
+                });
+            }
+            Err(e) => log::warn!("audio track {:?} unavailable: {e:#}", wanted.name),
+        }
+    }
+    channels
 }
 
 struct Pipeline {
@@ -207,6 +257,7 @@ struct Pipeline {
     converter: Nv12Converter,
     encoder: Encoder,
     ring: PacketRing,
+    audio: Vec<AudioChannel>,
     encoder_config: EncoderConfig,
     last_surface: Option<usize>,
     frame_index: i64,
@@ -222,8 +273,12 @@ impl Pipeline {
         // pads rather than the pipeline restarting mid-buffer.
         self.capturer.reconcile_size()?;
 
+        let mut captured_at = None;
         let surface = match self.capturer.take_frame()? {
-            Some(frame) => Some(self.converter.convert(&self.device, &frame.texture)?),
+            Some(frame) => {
+                captured_at = Some(frame.timestamp_100ns);
+                Some(self.converter.convert(&self.device, &frame.texture)?)
+            }
             None => {
                 self.duplicated_frames += 1;
                 self.last_surface
@@ -237,6 +292,12 @@ impl Pipeline {
         };
         self.last_surface = Some(surface);
 
+        // A repeated frame is stamped now rather than reusing the original
+        // capture time, so the timeline keeps advancing while the screen is
+        // static.
+        let now = now_100ns();
+        let wall_100ns = captured_at.unwrap_or(now);
+
         let mut bytes = 0;
         for packet in self.encoder.encode(surface, self.frame_index, false)? {
             bytes += packet.data.len();
@@ -245,12 +306,47 @@ impl Pipeline {
                 pts: packet.pts,
                 dts: packet.dts,
                 is_keyframe: packet.is_keyframe,
+                wall_100ns,
             });
         }
+
+        self.poll_audio(now);
 
         self.frame_index += 1;
         self.encoded_frames += 1;
         Ok(bytes)
+    }
+
+    /// Moves each audio source's output into its ring.
+    fn poll_audio(&mut self, now_100ns: i64) {
+        for channel in &mut self.audio {
+            match channel.track.poll(now_100ns) {
+                Ok(packets) => {
+                    for packet in packets {
+                        channel.ring.push(AudioPacket {
+                            data: packet.data,
+                            wall_100ns: packet.timestamp_100ns,
+                            frames: packet.frames,
+                        });
+                    }
+                }
+                Err(e) => log::warn!("audio track {:?} failed: {e:#}", channel.track.name),
+            }
+        }
+    }
+
+    fn flush_audio(&mut self) {
+        for channel in &mut self.audio {
+            if let Ok(packets) = channel.track.finish() {
+                for packet in packets {
+                    channel.ring.push(AudioPacket {
+                        data: packet.data,
+                        wall_100ns: packet.timestamp_100ns,
+                        frames: packet.frames,
+                    });
+                }
+            }
+        }
     }
 
     fn save_clip(&mut self, config: &Config) -> Result<ClipInfo> {
@@ -262,6 +358,21 @@ impl Pipeline {
         let name = clip::timestamped_name(&config.output.clip_prefix, SystemTime::now());
         let path: PathBuf = config.output.directory.join(name);
 
+        // Audio is gathered from the instant the video range starts, so the
+        // tracks line up without a separate synchronisation step.
+        let clip_start = packets[0].wall_100ns;
+        let audio: Vec<AudioTrackData> = self
+            .audio
+            .iter()
+            .map(|channel| AudioTrackData {
+                name: channel.track.name.clone(),
+                sample_rate: channel.track.sample_rate(),
+                channels: channel.track.channels(),
+                audio_specific_config: channel.config.clone(),
+                packets: channel.ring.since(clip_start),
+            })
+            .collect();
+
         clip::write_clip(
             &path,
             &packets,
@@ -272,6 +383,7 @@ impl Pipeline {
                 // Timestamps are frame indices, so one tick is one frame.
                 timescale: self.encoder_config.fps_numerator,
             },
+            &audio,
         )
     }
 }
@@ -322,6 +434,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
         converter,
         encoder,
         ring,
+        audio: start_audio(config),
         encoder_config,
         last_surface: None,
         frame_index: 0,

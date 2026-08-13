@@ -41,12 +41,27 @@ fn main() -> Result<()> {
     let buffer_secs = config.buffer.length_secs;
     let output = config.output.directory.clone();
     let save_key = describe(&config.hotkeys.save_clip);
+    let audio_names: Vec<String> = if config.audio.enabled {
+        config
+            .audio
+            .tracks
+            .iter()
+            .map(|t| t.name.clone())
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     let recorder = Recorder::start(config)?;
 
     println!("config:  {}", config_path.display());
     println!("clips:   {}", output.display());
     println!("buffer:  {buffer_secs:.0}s held, {clip_secs:.0}s saved");
+    if audio_names.is_empty() {
+        println!("audio:   off");
+    } else {
+        println!("audio:   {} (one track each)", audio_names.join(", "));
+    }
     println!("hotkey:  {save_key} saves a clip");
     println!("Ctrl+C to quit.\n");
 
@@ -71,9 +86,11 @@ fn main() -> Result<()> {
                 }
                 Ok(Event::Stats(stats)) => {
                     log::debug!(
-                        "buffered {:.0}s / {:.0} MB, {:.1} Mb/s, {} duplicated, {} dropped",
+                        "buffered {:.0}s / {:.0} MB video + {:.0} MB across {} audio track(s), {:.1} Mb/s, {} duplicated, {} dropped",
                         stats.buffered_secs,
                         stats.buffered_bytes as f64 / 1_048_576.0,
+                        stats.audio_buffered_bytes as f64 / 1_048_576.0,
+                        stats.audio_tracks,
                         stats.bitrate_mbps,
                         stats.duplicated_frames,
                         stats.dropped_frames

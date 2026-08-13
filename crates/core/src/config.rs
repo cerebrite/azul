@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use rewind_audio::AudioSource;
 use rewind_capture::{ColorMatrix, ColorRange, ColorSettings};
 use rewind_nvenc::{Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal};
 use serde::{Deserialize, Serialize};
@@ -14,9 +15,49 @@ use crate::hotkey::{key_from_name, Binding, Modifiers};
 pub struct Config {
     pub capture: CaptureConfig,
     pub video: VideoConfig,
+    pub audio: AudioConfig,
     pub buffer: BufferConfig,
     pub output: OutputConfig,
     pub hotkeys: HotkeyConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AudioConfig {
+    pub enabled: bool,
+    /// Each entry becomes its own track in the MP4, so sources can be muted
+    /// and balanced separately in an editor instead of being mixed down at
+    /// capture time.
+    pub tracks: Vec<AudioTrackConfig>,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            tracks: vec![
+                AudioTrackConfig {
+                    name: "Desktop".into(),
+                    bitrate: 128_000,
+                    source: AudioSource::SystemLoopback,
+                },
+                AudioTrackConfig {
+                    name: "Microphone".into(),
+                    bitrate: 128_000,
+                    source: AudioSource::Microphone,
+                },
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioTrackConfig {
+    /// Shown in the editor's track list.
+    pub name: String,
+    pub bitrate: u32,
+    pub source: AudioSource,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -216,6 +257,7 @@ impl Default for Config {
         Self {
             capture: CaptureConfig::default(),
             video: VideoConfig::default(),
+            audio: AudioConfig::default(),
             buffer: BufferConfig::default(),
             output: OutputConfig::default(),
             hotkeys: HotkeyConfig::default(),

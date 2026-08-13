@@ -6,6 +6,7 @@ license.workspace = true
 description = "Replay buffer, hotkeys and clip assembly."
 
 [dependencies]
+rewind-audio = { workspace = true }
 rewind-capture = { workspace = true }
 rewind-nvenc = { workspace = true }
 rewind-mux = { workspace = true }

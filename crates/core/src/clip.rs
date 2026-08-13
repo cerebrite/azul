@@ -10,7 +10,7 @@ use rewind_mux::{
 };
 use rewind_nvenc::Codec;
 
-use crate::ring::StoredPacket;
+use crate::ring::{AudioPacket, StoredPacket};
 
 /// What the encoder produced, as the muxer needs to describe it.
 #[derive(Debug, Clone, Copy)]
@@ -30,11 +30,26 @@ pub struct ClipInfo {
     pub frames: usize,
 }
 
+/// One audio track's contribution to a clip.
+#[derive(Debug, Clone)]
+pub struct AudioTrackData {
+    pub name: String,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub audio_specific_config: Vec<u8>,
+    pub packets: Vec<AudioPacket>,
+}
+
 /// Writes buffered packets out as an MP4.
 ///
 /// The first packet must be a keyframe; the ring buffer guarantees this, and it
 /// is checked here because a clip that starts mid-group plays back as garbage.
-pub fn write_clip(path: &Path, packets: &[StoredPacket], video: VideoInfo) -> Result<ClipInfo> {
+pub fn write_clip(
+    path: &Path,
+    packets: &[StoredPacket],
+    video: VideoInfo,
+    audio: &[AudioTrackData],
+) -> Result<ClipInfo> {
     if packets.is_empty() {
         bail!("nothing buffered to save");
     }
@@ -89,8 +104,19 @@ pub fn write_clip(path: &Path, packets: &[StoredPacket], video: VideoInfo) -> Re
         );
     }
 
+    // Audio is aligned to video through the performance counter, the one clock
+    // both capture paths report against.
+    let clip_start_100ns = packets[0].wall_100ns;
+    let mut audio_tracks = 0;
+    for source in audio {
+        if add_audio_track(&mut builder, source, clip_start_100ns) {
+            audio_tracks += 1;
+        }
+    }
+
     let duration_secs = builder.duration_seconds();
     let frames = builder.sample_count(track);
+    log::debug!("clip has {audio_tracks} audio track(s)");
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -108,6 +134,68 @@ pub fn write_clip(path: &Path, packets: &[StoredPacket], video: VideoInfo) -> Re
         duration_secs,
         frames,
     })
+}
+
+/// Adds one audio track, positioned relative to the start of the clip.
+///
+/// Returns false when the track has nothing overlapping the clip, which happens
+/// for a source that was not running yet.
+fn add_audio_track(
+    builder: &mut Mp4Builder,
+    source: &AudioTrackData,
+    clip_start_100ns: i64,
+) -> bool {
+    // Packets that finished before the clip began are not part of it.
+    let usable: Vec<&AudioPacket> = source
+        .packets
+        .iter()
+        .filter(|p| {
+            let end = p.wall_100ns + p.frames as i64 * 10_000_000 / source.sample_rate.max(1) as i64;
+            end > clip_start_100ns
+        })
+        .collect();
+
+    let Some(first) = usable.first() else {
+        return false;
+    };
+    if source.audio_specific_config.is_empty() {
+        log::warn!("track '{}' has no decoder configuration; skipping", source.name);
+        return false;
+    }
+
+    let track = builder.add_audio_track(rewind_mux::AudioTrack {
+        sample_rate: source.sample_rate,
+        channels: source.channels,
+        audio_specific_config: source.audio_specific_config.clone(),
+        name: source.name.clone(),
+    });
+
+    // The offset is where this track's first surviving packet sits relative to
+    // the clip's start. A track that began before the clip starts at zero;
+    // audio cannot be cut mid-packet, so up to one packet of lead-in is kept.
+    let offset_100ns = (first.wall_100ns - clip_start_100ns).max(0);
+    let mut dts = offset_100ns * source.sample_rate as i64 / 10_000_000;
+
+    for packet in usable {
+        builder.push_sample(
+            track,
+            Sample {
+                data: packet.data.clone(),
+                dts: dts.max(0) as u64,
+                duration: packet.frames,
+                composition_offset: 0,
+                // Every AAC frame decodes independently.
+                is_sync: true,
+            },
+        );
+        // Packets are laid out back to back rather than at their own
+        // timestamps: the capture layer already guarantees continuity by
+        // filling gaps with silence, and stepping by the frame size keeps the
+        // track exactly on the sample clock.
+        dts += packet.frames as i64;
+    }
+
+    true
 }
 
 /// Per-sample durations, taken from the gap to the next packet.
@@ -179,6 +267,7 @@ mod tests {
                 pts: dts,
                 dts,
                 is_keyframe: dts == 0,
+                wall_100ns: dts * 166_667,
             })
             .collect();
 
@@ -192,6 +281,7 @@ mod tests {
             pts: 0,
             dts: 0,
             is_keyframe: true,
+            wall_100ns: 0,
         }];
         assert_eq!(sample_durations(&packets), vec![1]);
     }
@@ -203,6 +293,7 @@ mod tests {
             pts: 0,
             dts: 0,
             is_keyframe: false,
+            wall_100ns: 0,
         }];
         let result = write_clip(
             Path::new("unused.mp4"),
@@ -213,6 +304,7 @@ mod tests {
                 height: 16,
                 timescale: 60,
             },
+            &[],
         );
         assert!(result.is_err());
     }
