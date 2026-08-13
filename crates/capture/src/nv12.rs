@@ -93,14 +93,24 @@ impl ShaderParams {
     }
 }
 
-/// Converts captured BGRA textures into a reusable NV12 texture.
+/// One NV12 destination plus the two plane views the shader writes through.
+pub struct Nv12Surface {
+    pub texture: ID3D11Texture2D,
+    luma_uav: ID3D11UnorderedAccessView,
+    chroma_uav: ID3D11UnorderedAccessView,
+}
+
+/// Converts captured BGRA textures into NV12.
+///
+/// Output goes to a ring of surfaces rather than a single texture: with
+/// B-frames or lookahead enabled the encoder keeps input surfaces referenced
+/// for several frames, so overwriting one immediately would corrupt frames
+/// still queued inside NVENC.
 pub struct Nv12Converter {
     shader: ID3D11ComputeShader,
     params_buffer: ID3D11Buffer,
-    /// The NV12 surface handed to the encoder.
-    pub output: ID3D11Texture2D,
-    luma_uav: ID3D11UnorderedAccessView,
-    chroma_uav: ID3D11UnorderedAccessView,
+    surfaces: Vec<Nv12Surface>,
+    next_surface: usize,
     width: u32,
     height: u32,
     color: ColorSettings,
@@ -117,26 +127,43 @@ unsafe impl Send for Nv12Converter {}
 impl Nv12Converter {
     /// `width`/`height` are rounded up to even values, since NV12 chroma is
     /// subsampled 2x2 and encoders reject odd dimensions.
-    pub fn new(device: &D3dDevice, width: u32, height: u32, color: ColorSettings) -> Result<Self> {
+    ///
+    /// `surface_count` must be at least as large as the number of frames the
+    /// encoder can hold at once (B-frames plus lookahead depth, plus headroom).
+    pub fn new(
+        device: &D3dDevice,
+        width: u32,
+        height: u32,
+        color: ColorSettings,
+        surface_count: usize,
+    ) -> Result<Self> {
         let width = width.next_multiple_of(2);
         let height = height.next_multiple_of(2);
+        let surface_count = surface_count.max(1);
 
         ensure_nv12_uav_support(device)?;
 
         let shader = compile_shader(device)?;
 
-        let output = create_nv12_texture(device, width, height)?;
-        let luma_uav = create_plane_uav(device, &output, DXGI_FORMAT_R8_UNORM)?;
-        let chroma_uav = create_plane_uav(device, &output, DXGI_FORMAT_R8G8_UNORM)?;
+        let mut surfaces = Vec::with_capacity(surface_count);
+        for _ in 0..surface_count {
+            let texture = create_nv12_texture(device, width, height)?;
+            let luma_uav = create_plane_uav(device, &texture, DXGI_FORMAT_R8_UNORM)?;
+            let chroma_uav = create_plane_uav(device, &texture, DXGI_FORMAT_R8G8_UNORM)?;
+            surfaces.push(Nv12Surface {
+                texture,
+                luma_uav,
+                chroma_uav,
+            });
+        }
 
         let params_buffer = create_params_buffer(device)?;
 
         Ok(Self {
             shader,
             params_buffer,
-            output,
-            luma_uav,
-            chroma_uav,
+            surfaces,
+            next_surface: 0,
             width,
             height,
             color,
@@ -148,16 +175,25 @@ impl Nv12Converter {
         (self.width, self.height)
     }
 
+    /// Every output surface, in ring order. The encoder registers all of them
+    /// up front so that per-frame submission is just a map/unmap.
+    pub fn surfaces(&self) -> &[Nv12Surface] {
+        &self.surfaces
+    }
+
     /// Changes the colour matrix or range for subsequent frames.
     pub fn set_color(&mut self, color: ColorSettings) {
         self.color = color;
     }
 
-    /// Converts `source` into the internal NV12 texture.
+    /// Converts `source` into the next NV12 surface in the ring.
+    ///
+    /// Returns the index of the surface written, which the caller pairs with
+    /// the matching registered encoder resource.
     ///
     /// The source may be smaller or larger than the output; the shader clamps
     /// reads, so a mismatch crops rather than reading out of bounds.
-    pub fn convert(&mut self, device: &D3dDevice, source: &ID3D11Texture2D) -> Result<()> {
+    pub fn convert(&mut self, device: &D3dDevice, source: &ID3D11Texture2D) -> Result<usize> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: `source` is a live texture supplied by the caller.
         unsafe { source.GetDesc(&mut desc) };
@@ -172,6 +208,10 @@ impl Nv12Converter {
             (self.width, self.height),
             (desc.Width, desc.Height),
         );
+
+        let index = self.next_surface;
+        self.next_surface = (self.next_surface + 1) % self.surfaces.len();
+        let surface = &self.surfaces[index];
 
         device.with_context(|ctx| -> Result<()> {
             // SAFETY: all views and buffers below belong to this device and stay
@@ -202,8 +242,8 @@ impl Nv12Converter {
                     2,
                     Some(
                         [
-                            Some(self.luma_uav.clone()),
-                            Some(self.chroma_uav.clone()),
+                            Some(surface.luma_uav.clone()),
+                            Some(surface.chroma_uav.clone()),
                         ]
                         .as_ptr(),
                     ),
@@ -221,7 +261,9 @@ impl Nv12Converter {
                 ctx.CSSetShaderResources(0, Some(&[None]));
             }
             Ok(())
-        })
+        })?;
+
+        Ok(index)
     }
 
     fn shader_resource_view(
@@ -441,7 +483,7 @@ mod tests {
 
     fn convert_solid_color(bgra: [u8; 4], color: ColorSettings) -> Yuv {
         let device = D3dDevice::new().expect("no D3D11 device");
-        let mut converter = Nv12Converter::new(&device, 2, 2, color).expect("converter");
+        let mut converter = Nv12Converter::new(&device, 2, 2, color, 1).expect("converter");
 
         // A 2x2 source of one flat colour: the whole block collapses to a
         // single chroma sample, which is exactly what we want to check.
@@ -468,7 +510,7 @@ mod tests {
             .expect("source texture");
         let source = source.unwrap();
 
-        converter.convert(&device, &source).expect("convert");
+        let index = converter.convert(&device, &source).expect("convert");
 
         // Read the NV12 result back through a staging copy.
         let staging_desc = D3D11_TEXTURE2D_DESC {
@@ -488,7 +530,8 @@ mod tests {
             .expect("staging texture");
         let staging = staging.unwrap();
 
-        device.with_context(|ctx| unsafe { ctx.CopyResource(&staging, &converter.output) });
+        let output = converter.surfaces()[index].texture.clone();
+        device.with_context(|ctx| unsafe { ctx.CopyResource(&staging, &output) });
 
         device.with_context(|ctx| unsafe {
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();

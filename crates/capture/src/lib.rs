@@ -7,5 +7,5 @@ pub mod targets;
 pub mod wgc;
 
 pub use d3d::D3dDevice;
-pub use nv12::{ColorMatrix, ColorRange, ColorSettings, Nv12Converter};
+pub use nv12::{ColorMatrix, ColorRange, ColorSettings, Nv12Converter, Nv12Surface};
 pub use wgc::{is_supported, CaptureOptions, CaptureTarget, CapturedFrame, Capturer};

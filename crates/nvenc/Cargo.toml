@@ -1,7 +1,21 @@
-﻿[package]
+[package]
 name = "rewind-nvenc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Safe NVENC encoder driven from D3D11 textures, with no CUDA dependency."
 
 [dependencies]
+rewind-nvenc-sys = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+serde = { workspace = true }
+
+[dependencies.windows]
+workspace = true
+features = ["Win32_Foundation", "Win32_Graphics_Direct3D11"]
+
+[dev-dependencies]
+rewind-capture = { workspace = true }
+env_logger = { workspace = true }
