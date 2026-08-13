@@ -130,6 +130,48 @@ impl Default for VideoConfig {
     }
 }
 
+/// A named quality level, standing in for the several encoder settings that
+/// actually decide how a clip looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quality {
+    Smaller,
+    Balanced,
+    High,
+    /// Visually indistinguishable from the source for gameplay. Large files:
+    /// expect several times the bitrate of Balanced.
+    CrystalClear,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 4] = [
+        Quality::Smaller,
+        Quality::Balanced,
+        Quality::High,
+        Quality::CrystalClear,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Quality::Smaller => "Smaller files",
+            Quality::Balanced => "Balanced",
+            Quality::High => "High",
+            Quality::CrystalClear => "Crystal clear",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Quality::Smaller => "Noticeably compressed in busy scenes, but easy to upload.",
+            Quality::Balanced => "Good for most gameplay, around 15-25 Mb/s at 1080p60.",
+            Quality::High => "Very close to the source. Around 35-50 Mb/s at 1080p60.",
+            Quality::CrystalClear => {
+                "Effectively indistinguishable from what was on screen. 80 Mb/s and up at \
+                 1080p60, so clips are large."
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ColorMatrixSetting {
@@ -147,11 +189,17 @@ pub enum ColorRangeSetting {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BufferConfig {
-    /// How far back the replay buffer reaches.
-    pub length_secs: f64,
-    /// How much of that is saved when the hotkey fires. Defaults to the whole
-    /// buffer.
+    /// How much of the past a saved clip contains.
     pub clip_secs: f64,
+    /// How much is captured *after* the hotkey is pressed. The save waits this
+    /// long before writing, so a clip can include the reaction to whatever
+    /// prompted it.
+    pub after_secs: f64,
+    /// How far back the buffer keeps footage, which is the furthest a clip
+    /// could ever reach. Zero means "work it out from the clip length", which
+    /// is what most people want — there is no reason to hold two minutes in
+    /// memory to save thirty seconds.
+    pub length_secs: f64,
     /// Hard ceiling on buffer memory. Reached before the length target only
     /// when the bitrate is very high.
     pub memory_limit_mb: usize,
@@ -160,9 +208,25 @@ pub struct BufferConfig {
 impl Default for BufferConfig {
     fn default() -> Self {
         Self {
-            length_secs: 120.0,
             clip_secs: 30.0,
-            memory_limit_mb: 512,
+            after_secs: 0.0,
+            length_secs: 0.0,
+            memory_limit_mb: 1024,
+        }
+    }
+}
+
+impl BufferConfig {
+    /// How much footage to actually keep.
+    ///
+    /// A little headroom past the clip length covers the keyframe snap and the
+    /// gap between the hotkey firing and the save running.
+    pub fn effective_length_secs(&self) -> f64 {
+        let needed = self.clip_secs + self.after_secs + 10.0;
+        if self.length_secs <= 0.0 {
+            needed
+        } else {
+            self.length_secs.max(needed)
         }
     }
 }
@@ -190,25 +254,23 @@ impl Default for OutputConfig {
 pub struct HotkeyConfig {
     pub save_clip: HotkeyBinding,
     pub toggle_recording: HotkeyBinding,
+    /// Brings the window to the front from wherever you are.
+    pub open_window: HotkeyBinding,
 }
 
 impl Default for HotkeyConfig {
     fn default() -> Self {
+        let base = |key: &str| HotkeyBinding {
+            ctrl: true,
+            alt: false,
+            shift: true,
+            win: false,
+            key: key.into(),
+        };
         Self {
-            save_clip: HotkeyBinding {
-                ctrl: true,
-                alt: false,
-                shift: true,
-                win: false,
-                key: "F9".into(),
-            },
-            toggle_recording: HotkeyBinding {
-                ctrl: true,
-                alt: false,
-                shift: true,
-                win: false,
-                key: "F10".into(),
-            },
+            save_clip: base("F9"),
+            toggle_recording: base("F10"),
+            open_window: base("F1"),
         }
     }
 }
@@ -344,6 +406,52 @@ impl Config {
     pub fn memory_limit_bytes(&self) -> usize {
         self.buffer.memory_limit_mb.saturating_mul(1024 * 1024)
     }
+
+    /// Applies a named quality level.
+    ///
+    /// Quality is not one number. The quantiser sets how much detail survives,
+    /// but the preset and especially the tuning decide how hard the encoder is
+    /// allowed to work to keep it — a low quantiser under a low-latency tuning
+    /// still throws away detail, because that tuning exists to bound latency
+    /// rather than to look good.
+    pub fn apply_quality(&mut self, quality: Quality) {
+        let (qp, preset, tuning) = match quality {
+            Quality::Smaller => (25, Preset::P4, Tuning::LowLatency),
+            Quality::Balanced => (21, Preset::P5, Tuning::LowLatency),
+            Quality::High => (16, Preset::P6, Tuning::HighQuality),
+            Quality::CrystalClear => (12, Preset::P7, Tuning::HighQuality),
+        };
+
+        self.video.rate_control = RateControl::ConstantQuality { qp };
+        self.video.preset = preset;
+        self.video.tuning = tuning;
+        self.video.adaptive_quantization = true;
+    }
+
+    /// Which named level the current settings correspond to, if any.
+    pub fn quality(&self) -> Option<Quality> {
+        let qp = match self.video.rate_control {
+            RateControl::ConstantQuality { qp } => qp,
+            _ => return None,
+        };
+
+        [
+            Quality::Smaller,
+            Quality::Balanced,
+            Quality::High,
+            Quality::CrystalClear,
+        ]
+        .into_iter()
+        .find(|&quality| {
+            let mut probe = self.clone();
+            probe.apply_quality(quality);
+            matches!(
+                probe.video.rate_control,
+                RateControl::ConstantQuality { qp: probe_qp } if probe_qp == qp
+            ) && probe.video.preset == self.video.preset
+                && probe.video.tuning == self.video.tuning
+        })
+    }
 }
 
 /// The user's Videos folder, falling back to the working directory.
@@ -369,8 +477,47 @@ mod tests {
         let text = toml::to_string_pretty(&Config::default()).unwrap();
         let parsed: Config = toml::from_str(&text).unwrap();
         assert_eq!(parsed.video.fps, 60);
-        assert_eq!(parsed.buffer.length_secs, 120.0);
+        assert_eq!(parsed.buffer.clip_secs, 30.0);
         assert_eq!(parsed.hotkeys.save_clip.key, "F9");
+    }
+
+    /// An automatic buffer must cover the clip plus whatever is captured after
+    /// the press, or a clip would come out short.
+    #[test]
+    fn the_automatic_buffer_covers_the_clip() {
+        let mut config = Config::default();
+        config.buffer.clip_secs = 30.0;
+        config.buffer.after_secs = 10.0;
+        config.buffer.length_secs = 0.0;
+        assert!(config.buffer.effective_length_secs() >= 40.0);
+
+        // An explicit length that is too small is raised rather than obeyed.
+        config.buffer.length_secs = 15.0;
+        assert!(config.buffer.effective_length_secs() >= 40.0);
+
+        // A generous explicit length is kept.
+        config.buffer.length_secs = 300.0;
+        assert_eq!(config.buffer.effective_length_secs(), 300.0);
+    }
+
+    /// The named levels must be distinguishable, and must move more than the
+    /// quantiser: a low quantiser under a low-latency tuning still looks soft.
+    #[test]
+    fn quality_levels_round_trip_and_change_the_tuning() {
+        for quality in Quality::ALL {
+            let mut config = Config::default();
+            config.apply_quality(quality);
+            assert_eq!(config.quality(), Some(quality), "{quality:?} did not round trip");
+        }
+
+        let mut crystal = Config::default();
+        crystal.apply_quality(Quality::CrystalClear);
+        let mut balanced = Config::default();
+        balanced.apply_quality(Quality::Balanced);
+
+        assert_ne!(crystal.video.tuning, balanced.video.tuning);
+        assert_ne!(crystal.video.preset, balanced.video.preset);
+        assert_eq!(crystal.video.tuning, Tuning::HighQuality);
     }
 
     #[test]

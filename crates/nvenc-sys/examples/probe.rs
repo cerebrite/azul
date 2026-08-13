@@ -1,4 +1,4 @@
-//! Smoke test: load the driver's NVENC API and report what the GPU can do.
+﻿//! Smoke test: load the driver's NVENC API and report what the GPU can do.
 //!
 //! `cargo run -p rewind-nvenc-sys --example probe`
 
@@ -81,6 +81,12 @@ fn main() {
             "encoder count",
             sys::_NV_ENC_CAPS::NV_ENC_CAPS_NUM_ENCODER_ENGINES,
         ),
+        // 4:4:4 keeps colour at full resolution. It is what decides whether
+        // text and thin edges stay sharp, which the quantiser cannot fix.
+        (
+            "4:4:4 encode",
+            sys::_NV_ENC_CAPS::NV_ENC_CAPS_SUPPORT_YUV444_ENCODE,
+        ),
     ] {
         let mut cap_param = sys::NV_ENC_CAPS_PARAM {
             version: nvenc.version.caps_param(),
@@ -160,3 +166,4 @@ unsafe fn create_d3d11_device() -> Option<*mut c_void> {
     std::mem::forget(lib);
     Some(device)
 }
+

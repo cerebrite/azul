@@ -27,6 +27,10 @@ const TEXT_DIM: Color32 = Color32::from_rgb(0xA8, 0xB0, 0xBB);
 
 const ACCENT: Color32 = Color32::from_rgb(0x4D, 0x9F, 0xF5);
 const ACCENT_DIM: Color32 = Color32::from_rgb(0x2E, 0x5C, 0x8F);
+/// Fill for a control that is armed and waiting for input.
+pub const ACCENT_FILL: Color32 = ACCENT_DIM;
+/// Fill for a toggle that is currently off, such as a muted audio track.
+pub const MUTED_FILL: Color32 = Color32::from_rgb(0x5C, 0x33, 0x33);
 
 pub const GOOD: Color32 = Color32::from_rgb(0x63, 0xC9, 0x86);
 pub const WARN: Color32 = Color32::from_rgb(0xE0, 0xB0, 0x50);

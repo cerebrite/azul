@@ -651,3 +651,154 @@ fn open_session(nvenc: &sys::NvEnc, device: &ID3D11Device) -> Result<sys::Encode
     }
     Ok(encoder)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rewind_capture::{ColorSettings, D3dDevice, Nv12Converter};
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
+        D3D11_USAGE_IMMUTABLE,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+
+    const WIDTH: u32 = 640;
+    const HEIGHT: u32 = 480;
+
+    /// Deterministic noise. Noise is close to incompressible, so the quantiser
+    /// is the only thing deciding how large the output gets — which is exactly
+    /// what this needs to measure.
+    fn noise_frame(seed: u32) -> Vec<u8> {
+        let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
+        let mut pixels = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+        for _ in 0..(WIDTH * HEIGHT) {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            pixels.push((state & 0xFF) as u8);
+            pixels.push(((state >> 8) & 0xFF) as u8);
+            pixels.push(((state >> 16) & 0xFF) as u8);
+            pixels.push(255);
+        }
+        pixels
+    }
+
+    /// Encodes the same frames with the given config and returns the total
+    /// bytes produced.
+    fn encode_noise(config: EncoderConfig) -> usize {
+        let device = D3dDevice::new().expect("D3D11 device");
+        let mut converter = Nv12Converter::new(
+            &device,
+            WIDTH,
+            HEIGHT,
+            ColorSettings::default(),
+            config.required_input_surfaces(),
+        )
+        .expect("converter");
+
+        let textures: Vec<_> = converter
+            .surfaces()
+            .iter()
+            .map(|s| s.texture.clone())
+            .collect();
+        let mut encoder = Encoder::new(&device.device, config, &textures).expect("encoder");
+
+        let mut total = 0usize;
+        for frame in 0..20u32 {
+            let pixels = noise_frame(frame);
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: WIDTH,
+                Height: HEIGHT,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_IMMUTABLE,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                CPUAccessFlags: 0,
+                MiscFlags: 0,
+            };
+            let init = D3D11_SUBRESOURCE_DATA {
+                pSysMem: pixels.as_ptr() as *const std::ffi::c_void,
+                SysMemPitch: WIDTH * 4,
+                SysMemSlicePitch: 0,
+            };
+            let mut source = None;
+            unsafe {
+                device
+                    .device
+                    .CreateTexture2D(&desc, Some(&init), Some(&mut source))
+            }
+            .expect("source texture");
+            let source = source.unwrap();
+
+            let index = converter.convert(&device, &source).expect("convert");
+            for packet in encoder.encode(index, frame as i64, false).expect("encode") {
+                total += packet.data.len();
+            }
+        }
+        for packet in encoder.finish().expect("finish") {
+            total += packet.data.len();
+        }
+
+        total
+    }
+
+    fn config_with(qp: u32, preset: Preset, tuning: Tuning) -> EncoderConfig {
+        EncoderConfig {
+            width: WIDTH,
+            height: HEIGHT,
+            fps_numerator: 30,
+            fps_denominator: 1,
+            rate_control: RateControl::ConstantQuality { qp },
+            preset,
+            tuning,
+            gop_length: 30,
+            ..Default::default()
+        }
+    }
+
+    /// The quantiser has to actually reach the encoder. A low quantiser keeps
+    /// far more detail, so on incompressible input it must produce a much
+    /// larger stream; if the two come out the same size, the setting is being
+    /// ignored somewhere between the config and NVENC.
+    #[test]
+    fn a_lower_quantiser_produces_a_larger_stream() {
+        let coarse = encode_noise(config_with(32, Preset::P5, Tuning::LowLatency));
+        let fine = encode_noise(config_with(12, Preset::P5, Tuning::LowLatency));
+
+        assert!(
+            fine > coarse * 2,
+            "quantiser had little effect: qp 32 gave {coarse} bytes, qp 12 gave {fine}"
+        );
+    }
+
+    /// Under a constant quantiser the tuning does not change the output at all,
+    /// which is worth pinning down because it is easy to assume otherwise.
+    ///
+    /// Tuning steers rate control — how bits get spread across a stream to hit
+    /// a bitrate. A constant quantiser has no bitrate to hit, so with the same
+    /// preset and quantiser the encode is identical. Quality here comes from
+    /// the quantiser and the preset; the tuning is only carried so that the
+    /// bitrate modes behave sensibly.
+    #[test]
+    fn tuning_does_not_affect_a_constant_quantiser() {
+        let low_latency = encode_noise(config_with(12, Preset::P7, Tuning::LowLatency));
+        let high_quality = encode_noise(config_with(12, Preset::P7, Tuning::HighQuality));
+
+        assert_eq!(low_latency, high_quality);
+    }
+
+    /// A slower preset spends more effort for the same quantiser, so it should
+    /// reach the same quality in fewer bits.
+    #[test]
+    fn a_slower_preset_encodes_the_same_quality_more_efficiently() {
+        let fast = encode_noise(config_with(20, Preset::P1, Tuning::HighQuality));
+        let slow = encode_noise(config_with(20, Preset::P7, Tuning::HighQuality));
+
+        assert!(
+            slow < fast,
+            "P7 produced {slow} bytes against P1's {fast}, so the preset is not reaching NVENC"
+        );
+    }
+}

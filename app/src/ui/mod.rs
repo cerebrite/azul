@@ -5,8 +5,10 @@
 //! busy laying out a long clip list, frames keep being captured.
 
 mod clips;
+mod keybind;
 mod settings;
 mod theme;
+mod tray;
 mod trim;
 
 use std::path::PathBuf;
@@ -18,6 +20,7 @@ use rewind_core::hotkey::Action;
 use rewind_core::{Config, Event, HotkeyManager, Recorder, Stats};
 
 use clips::ClipEntry;
+use tray::{Tray, TrayCommand};
 use trim::TrimState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +52,15 @@ pub struct RewindApp {
     settings_dirty: bool,
     show_advanced: bool,
     settings_cache: settings::SettingsCache,
+    key_capture: keybind::Capture,
+    tray: Option<Tray>,
+    /// Set when Quit is chosen, so the close is not turned back into a hide.
+    quitting: bool,
+    /// Seconds a save is still waiting to capture, for the pending indicator.
+    pending_clip_secs: Option<f64>,
+    pending_since: Instant,
+    /// Set by the global hotkey, acted on once a context is available.
+    open_requested: bool,
     /// Set once the style has been installed, which cannot happen before the
     /// first frame gives us a context.
     themed: bool,
@@ -78,6 +90,14 @@ impl RewindApp {
             settings_dirty: false,
             show_advanced: false,
             settings_cache: settings::SettingsCache::default(),
+            key_capture: keybind::Capture::default(),
+            tray: Tray::new()
+                .map_err(|e| log::warn!("tray icon unavailable: {e:#}"))
+                .ok(),
+            quitting: false,
+            pending_clip_secs: None,
+            pending_since: Instant::now(),
+            open_requested: false,
             themed: false,
             status_message: status.map(|s| (s, true)),
             status_shown_at: Instant::now(),
@@ -107,6 +127,7 @@ impl RewindApp {
                             recorder.toggle_recording();
                         }
                     }
+                    Action::OpenWindow => self.open_requested = true,
                 }
             }
         }
@@ -144,6 +165,14 @@ impl RewindApp {
                         ));
                         rescan = true;
                     }
+                    Event::ClipPending { seconds_remaining } => {
+                        self.pending_clip_secs = Some(seconds_remaining);
+                        self.pending_since = Instant::now();
+                        messages.push((
+                            format!("Clip will save in {seconds_remaining:.0}s"),
+                            false,
+                        ));
+                    }
                     Event::Failed(message) => messages.push((message, true)),
                     Event::Stopped => {}
                 }
@@ -161,8 +190,35 @@ impl RewindApp {
             self.note(message, is_error);
         }
         if rescan {
+            self.pending_clip_secs = None;
             self.refresh_clips();
         }
+    }
+
+    /// Handles the notification area, and reports whether to quit.
+    fn pump_tray(&mut self, ctx: &egui::Context) -> bool {
+        let Some(tray) = &self.tray else {
+            return false;
+        };
+
+        for command in tray.poll() {
+            match command {
+                TrayCommand::Show => show_window(ctx),
+                TrayCommand::SaveClip => {
+                    if let Some(recorder) = &self.recorder {
+                        recorder.save_clip();
+                    }
+                }
+                TrayCommand::ToggleRecording => {
+                    if let Some(recorder) = &self.recorder {
+                        recorder.toggle_recording();
+                    }
+                }
+                TrayCommand::Quit => return true,
+            }
+        }
+
+        false
     }
 
     fn refresh_clips(&mut self) {
@@ -193,6 +249,30 @@ impl eframe::App for RewindApp {
         }
 
         self.pump_events();
+
+        if self.pump_tray(ctx) {
+            self.quitting = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+
+        if std::mem::take(&mut self.open_requested) {
+            show_window(ctx);
+        }
+
+        // Closing the window hides it instead: a replay buffer is only useful
+        // while it is running, and the tray menu is where quitting lives.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.tray.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.note("Still running in the notification area. Right-click the icon to quit.", false);
+        }
+
+        // A pending save has a countdown to run down, and the hotkey capture
+        // needs frames to read the keypress on.
+        if self.pending_clip_secs.is_some() || self.key_capture.active.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
 
         // Only the Status tab shows anything that changes on its own, and its
         // numbers arrive about once a second. Everywhere else egui repaints on
@@ -315,14 +395,30 @@ impl RewindApp {
              almost nothing on them.",
         );
 
-        ui.add_space(16.0);
+        ui.add_space(14.0);
+
+        if let Some(total) = self.pending_clip_secs {
+            let remaining = (total - self.pending_since.elapsed().as_secs_f64()).max(0.0);
+            ui.colored_label(
+                theme::WARN,
+                format!("Capturing {remaining:.0}s more, then the clip saves…"),
+            );
+            ui.add_space(6.0);
+        }
+
         ui.horizontal(|ui| {
-            let buffer_ready = self.stats.buffered_secs > 0.5;
-            if ui
-                .add_enabled(
-                    buffer_ready,
-                    egui::Button::new(format!("Save last {:.0}s", self.config.buffer.clip_secs)),
+            let buffer_ready = self.stats.buffered_secs > 0.5 && !self.stats.buffer_paused;
+            let save_label = if self.config.buffer.after_secs > 0.0 {
+                format!(
+                    "Save clip ({:.0}s + {:.0}s)",
+                    self.config.buffer.clip_secs, self.config.buffer.after_secs
                 )
+            } else {
+                format!("Save last {:.0}s", self.config.buffer.clip_secs)
+            };
+
+            if ui
+                .add_enabled(buffer_ready, egui::Button::new(save_label))
                 .clicked()
             {
                 if let Some(recorder) = &self.recorder {
@@ -340,15 +436,73 @@ impl RewindApp {
                     recorder.toggle_recording();
                 }
             }
+
+            let pause_label = if self.stats.buffer_paused {
+                "Resume clipping"
+            } else {
+                "Pause clipping"
+            };
+            if ui.button(pause_label).clicked() {
+                if let Some(recorder) = &self.recorder {
+                    recorder.set_buffer_paused(!self.stats.buffer_paused);
+                }
+            }
         });
+
+        if self.stats.buffer_paused {
+            theme::hint(
+                ui,
+                "The buffer is not filling. Capture and encoding are still running, so resuming \
+                 is instant.",
+            );
+        }
+
+        // Muting a track is the thing most likely to be wanted in a hurry, so
+        // it lives here rather than in settings.
+        if !self.stats.muted_tracks.is_empty() {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.label("Audio");
+                for (index, muted) in self.stats.muted_tracks.clone().into_iter().enumerate() {
+                    let name = self
+                        .config
+                        .audio
+                        .tracks
+                        .get(index)
+                        .map(|t| t.name.clone())
+                        .unwrap_or_else(|| format!("Track {}", index + 1));
+
+                    let label = if muted {
+                        format!("{name}: muted")
+                    } else {
+                        format!("{name}: on")
+                    };
+                    let mut button = egui::Button::new(label);
+                    if muted {
+                        button = button.fill(theme::MUTED_FILL);
+                    }
+                    if ui.add(button).clicked() {
+                        if let Some(recorder) = &self.recorder {
+                            recorder.set_track_muted(index, !muted);
+                        }
+                    }
+                }
+            });
+            theme::hint(
+                ui,
+                "A muted track keeps its place in the clip as silence, so the other tracks stay \
+                 in sync.",
+            );
+        }
 
         ui.add_space(12.0);
         ui.separator();
         ui.add_space(8.0);
         ui.label(format!(
-            "Hotkeys: {} saves a clip, {} starts and stops recording.",
-            describe(&self.config.hotkeys.save_clip),
-            describe(&self.config.hotkeys.toggle_recording)
+            "{} saves a clip · {} records · {} opens this window",
+            keybind::describe(&self.config.hotkeys.save_clip),
+            keybind::describe(&self.config.hotkeys.toggle_recording),
+            keybind::describe(&self.config.hotkeys.open_window)
         ));
         ui.label(format!(
             "Clips go to {}",
@@ -423,6 +577,7 @@ impl RewindApp {
             &mut self.settings_draft,
             &mut self.show_advanced,
             &mut self.settings_cache,
+            &mut self.key_capture,
         );
         self.settings_dirty |= changed;
 
@@ -478,6 +633,10 @@ fn start_capture(config: Config) -> (Option<Recorder>, Option<HotkeyManager>, Op
         Ok(binding) => bindings.push((binding, Action::ToggleRecording)),
         Err(e) => log::warn!("recording hotkey is unusable: {e:#}"),
     }
+    match config.hotkeys.open_window.to_binding() {
+        Ok(binding) => bindings.push((binding, Action::OpenWindow)),
+        Err(e) => log::warn!("open-window hotkey is unusable: {e:#}"),
+    }
 
     let hotkeys = if bindings.is_empty() {
         None
@@ -493,22 +652,14 @@ fn start_capture(config: Config) -> (Option<Recorder>, Option<HotkeyManager>, Op
     }
 }
 
-fn describe(binding: &rewind_core::config::HotkeyBinding) -> String {
-    let mut parts = Vec::new();
-    if binding.ctrl {
-        parts.push("Ctrl");
-    }
-    if binding.alt {
-        parts.push("Alt");
-    }
-    if binding.shift {
-        parts.push("Shift");
-    }
-    if binding.win {
-        parts.push("Win");
-    }
-    parts.push(&binding.key);
-    parts.join("+")
+/// Brings the window back from the notification area and puts it in front.
+///
+/// All three commands are needed: the window may be hidden, minimised, or
+/// simply behind whatever is being played.
+fn show_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
 }
 
 /// Opens the window.

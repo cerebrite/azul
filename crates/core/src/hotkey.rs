@@ -60,6 +60,8 @@ pub struct Binding {
 pub enum Action {
     SaveClip,
     ToggleRecording,
+    /// Bring the window to the front, wherever the user is.
+    OpenWindow,
 }
 
 /// Owns the hotkey thread; dropping it unregisters everything.

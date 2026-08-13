@@ -1,4 +1,4 @@
-//! The settings panel.
+﻿//! The settings panel.
 //!
 //! Most people need four things: what to capture, how long the buffer is, how
 //! good it looks, and which keys to press. Those are all that show by default.
@@ -11,14 +11,15 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use rewind_audio::AudioSource;
 use rewind_core::config::{
-    AudioTrackConfig, ColorMatrixSetting, ColorRangeSetting, Config,
+    AudioTrackConfig, ColorMatrixSetting, ColorRangeSetting, Config, Quality,
 };
 use rewind_nvenc::{Codec, Multipass, Preset, RateControl, Tuning};
 
-use super::theme::{self, BAD, GOOD, WARN};
+use super::keybind;
+use super::theme::{self, GOOD, WARN};
 
 /// Values that come from the system rather than the config, cached because
-/// gathering them means enumerating displays or walking the process table —
+/// gathering them means enumerating displays or walking the process table â€”
 /// far too expensive to repeat on every repaint.
 pub struct SettingsCache {
     monitors: Vec<(String, String)>,
@@ -48,11 +49,11 @@ impl SettingsCache {
                 .into_iter()
                 .map(|m| {
                     let label = format!(
-                        "{} ({}×{}){}",
+                        "{} ({}Ã—{}){}",
                         m.device_name,
                         m.width,
                         m.height,
-                        if m.is_primary { " — primary" } else { "" }
+                        if m.is_primary { " â€” primary" } else { "" }
                     );
                     (m.device_name, label)
                 })
@@ -91,6 +92,7 @@ pub fn show(
     config: &mut Config,
     advanced: &mut bool,
     cache: &mut SettingsCache,
+    capture: &mut keybind::Capture,
 ) -> bool {
     let mut changed = false;
     cache.refresh_processes(config);
@@ -105,7 +107,7 @@ pub fn show(
             changed |= colour_section(ui, config);
         }
         changed |= audio_section(ui, config, *advanced, cache);
-        changed |= hotkey_section(ui, config);
+        changed |= hotkey_section(ui, config, capture);
 
         ui.add_space(10.0);
         ui.separator();
@@ -198,31 +200,59 @@ fn capture_section(
 fn buffer_section(ui: &mut egui::Ui, config: &mut Config, advanced: bool) -> bool {
     let mut changed = false;
 
-    theme::section(ui, "Replay buffer");
+    theme::section(ui, "Clips");
 
-    changed |= ui
-        .add(
-            egui::Slider::new(&mut config.buffer.length_secs, 10.0..=600.0)
-                .text("Seconds kept")
-                .step_by(5.0),
-        )
-        .changed();
     changed |= ui
         .add(
             egui::Slider::new(&mut config.buffer.clip_secs, 5.0..=600.0)
-                .text("Seconds saved by the hotkey")
+                .text("Seconds before you press")
                 .step_by(5.0),
         )
         .changed();
+    changed |= ui
+        .add(
+            egui::Slider::new(&mut config.buffer.after_secs, 0.0..=60.0)
+                .text("Seconds after you press")
+                .step_by(1.0),
+        )
+        .changed();
 
-    if config.buffer.clip_secs > config.buffer.length_secs {
-        ui.colored_label(
-            WARN,
-            "Clips are set longer than the buffer keeps, so saved clips will be shorter than this.",
+    if config.buffer.after_secs > 0.0 {
+        theme::hint(
+            ui,
+            format!(
+                "A clip covers the {:.0}s leading up to the hotkey and the {:.0}s following it, \
+                 so the save waits {:.0}s before writing.",
+                config.buffer.clip_secs, config.buffer.after_secs, config.buffer.after_secs
+            ),
+        );
+    } else {
+        theme::hint(
+            ui,
+            "Raise the second slider to also capture what happens after you press, which is \
+             useful when the interesting part is the reaction.",
         );
     }
 
     if advanced {
+        ui.add_space(4.0);
+        changed |= ui
+            .add(
+                egui::Slider::new(&mut config.buffer.length_secs, 0.0..=600.0)
+                    .text("Buffer kept in memory (0 = automatic)")
+                    .step_by(5.0),
+            )
+            .changed();
+        theme::hint(
+            ui,
+            format!(
+                "How far back footage is held. Automatic keeps just enough for the clip length \
+                 above, currently {:.0}s â€” there is no reason to hold more in memory than a clip \
+                 can reach.",
+                config.buffer.effective_length_secs()
+            ),
+        );
+
         changed |= ui
             .add(
                 egui::Slider::new(&mut config.buffer.memory_limit_mb, 64..=8192)
@@ -234,50 +264,53 @@ fn buffer_section(ui: &mut egui::Ui, config: &mut Config, advanced: bool) -> boo
             ui,
             "Only reached at very high bitrates, and the buffer then keeps less than asked.",
         );
+
+        // Crystal-clear video at the default ceiling can genuinely run out of
+        // room, and doing so silently shortens clips.
+        let estimated_mb = estimated_buffer_mb(config);
+        if estimated_mb > config.buffer.memory_limit_mb as f64 {
+            ui.colored_label(
+                WARN,
+                format!(
+                    "At this quality the buffer needs roughly {estimated_mb:.0} MB, above the \
+                     ceiling, so clips will be shorter than asked. Raise the ceiling."
+                ),
+            );
+        }
     }
 
     changed
 }
 
-/// The quality presets offered when the encoder internals are hidden.
-///
-/// Constant quality is used throughout: file size follows what is on screen, so
-/// a static menu does not cost the same as a firefight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum QualityChoice {
-    Smaller,
-    Balanced,
-    High,
-    Custom,
-}
-
-impl QualityChoice {
-    fn from(config: &Config) -> Self {
-        match config.video.rate_control {
-            RateControl::ConstantQuality { qp: 25 } => QualityChoice::Smaller,
-            RateControl::ConstantQuality { qp: 21 } => QualityChoice::Balanced,
-            RateControl::ConstantQuality { qp: 17 } => QualityChoice::High,
-            _ => QualityChoice::Custom,
+/// A rough memory figure for the configured buffer, used only to warn before
+/// clips come out short.
+fn estimated_buffer_mb(config: &Config) -> f64 {
+    let megabits_per_second = match config.video.rate_control {
+        RateControl::ConstantQuality { qp } => {
+            // Bitrate under a constant quantiser depends on the content, so
+            // this is a deliberately rough curve fitted to 1080p60 gameplay,
+            // scaled by pixel count and frame rate.
+            let base = match qp {
+                0..=13 => 90.0,
+                14..=17 => 45.0,
+                18..=22 => 22.0,
+                23..=26 => 12.0,
+                _ => 7.0,
+            };
+            let pixels = if config.video.height > 0 {
+                (config.video.height as f64 / 1080.0).powi(2)
+            } else {
+                1.0
+            };
+            base * pixels * (config.video.fps as f64 / 60.0)
         }
-    }
+        RateControl::Vbr {
+            average_bitrate, ..
+        } => average_bitrate as f64 / 1_000_000.0,
+        RateControl::Cbr { bitrate } => bitrate as f64 / 1_000_000.0,
+    };
 
-    fn label(self) -> &'static str {
-        match self {
-            QualityChoice::Smaller => "Smaller files",
-            QualityChoice::Balanced => "Balanced",
-            QualityChoice::High => "High quality",
-            QualityChoice::Custom => "Custom",
-        }
-    }
-
-    fn qp(self) -> Option<u32> {
-        match self {
-            QualityChoice::Smaller => Some(25),
-            QualityChoice::Balanced => Some(21),
-            QualityChoice::High => Some(17),
-            QualityChoice::Custom => None,
-        }
-    }
+    megabits_per_second * config.buffer.effective_length_secs() / 8.0
 }
 
 fn quality_section(ui: &mut egui::Ui, config: &mut Config, advanced: bool) -> bool {
@@ -285,38 +318,31 @@ fn quality_section(ui: &mut egui::Ui, config: &mut Config, advanced: bool) -> bo
 
     theme::section(ui, "Quality");
 
-    if !advanced {
-        let current = QualityChoice::from(config);
-        ui.horizontal(|ui| {
-            ui.label("Preset");
-            egui::ComboBox::from_id_salt("quality")
-                .selected_text(current.label())
-                .width(200.0)
-                .show_ui(ui, |ui| {
-                    for choice in [
-                        QualityChoice::Smaller,
-                        QualityChoice::Balanced,
-                        QualityChoice::High,
-                    ] {
-                        if ui
-                            .selectable_label(current == choice, choice.label())
-                            .clicked()
-                        {
-                            if let Some(qp) = choice.qp() {
-                                config.video.rate_control = RateControl::ConstantQuality { qp };
-                                changed = true;
-                            }
-                        }
+    let current = config.quality();
+    ui.horizontal(|ui| {
+        ui.label("Preset");
+        egui::ComboBox::from_id_salt("quality")
+            .selected_text(current.map(Quality::label).unwrap_or("Custom"))
+            .width(200.0)
+            .show_ui(ui, |ui| {
+                for choice in Quality::ALL {
+                    if ui
+                        .selectable_label(current == Some(choice), choice.label())
+                        .clicked()
+                    {
+                        config.apply_quality(choice);
+                        changed = true;
                     }
-                });
-        });
+                }
+            });
+    });
 
-        if current == QualityChoice::Custom {
-            theme::hint(
-                ui,
-                "Currently using custom encoder settings. Turn on advanced settings to see them.",
-            );
-        }
+    match current {
+        Some(quality) => theme::hint(ui, quality.description()),
+        None => theme::hint(
+            ui,
+            "Using custom encoder settings. Turn on advanced settings below to see them.",
+        ),
     }
 
     changed |= ui
@@ -821,44 +847,32 @@ fn source_picker(
     changed
 }
 
-fn hotkey_section(ui: &mut egui::Ui, config: &mut Config) -> bool {
+fn hotkey_section(ui: &mut egui::Ui, config: &mut Config, capture: &mut keybind::Capture) -> bool {
     let mut changed = false;
 
     theme::section(ui, "Hotkeys");
 
-    changed |= binding_row(ui, "Save a clip", &mut config.hotkeys.save_clip);
-    changed |= binding_row(ui, "Start/stop recording", &mut config.hotkeys.toggle_recording);
+    changed |= keybind::row(ui, 0, "Save a clip", &mut config.hotkeys.save_clip, capture);
+    changed |= keybind::row(
+        ui,
+        1,
+        "Start/stop recording",
+        &mut config.hotkeys.toggle_recording,
+        capture,
+    );
+    changed |= keybind::row(
+        ui,
+        2,
+        "Open this window",
+        &mut config.hotkeys.open_window,
+        capture,
+    );
 
     theme::hint(
         ui,
-        "Keys are named like F9, A, 5 or Insert. If another application already owns a \
-         combination, that hotkey is skipped and reported in the log.",
+        "Click a hotkey, then press the combination you want. Escape cancels. If another \
+         application already owns a combination, that hotkey is skipped and reported in the log.",
     );
-
-    changed
-}
-
-fn binding_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    binding: &mut rewind_core::config::HotkeyBinding,
-) -> bool {
-    let mut changed = false;
-
-    ui.horizontal(|ui| {
-        ui.add_sized([150.0, 20.0], egui::Label::new(label));
-        changed |= ui.checkbox(&mut binding.ctrl, "Ctrl").changed();
-        changed |= ui.checkbox(&mut binding.alt, "Alt").changed();
-        changed |= ui.checkbox(&mut binding.shift, "Shift").changed();
-        changed |= ui.checkbox(&mut binding.win, "Win").changed();
-        changed |= ui
-            .add(egui::TextEdit::singleline(&mut binding.key).desired_width(56.0))
-            .changed();
-
-        if rewind_core::hotkey::key_from_name(&binding.key).is_none() {
-            ui.colored_label(BAD, "unrecognised key");
-        }
-    });
 
     changed
 }

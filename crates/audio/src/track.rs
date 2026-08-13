@@ -33,6 +33,7 @@ pub struct AudioTrack {
     /// buffer establishes the origin.
     next_expected_100ns: Option<i64>,
     silence_inserted_100ns: i64,
+    muted: bool,
 }
 
 impl AudioTrack {
@@ -46,7 +47,19 @@ impl AudioTrack {
             encoder,
             next_expected_100ns: None,
             silence_inserted_100ns: 0,
+            muted: false,
         })
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.muted
+    }
+
+    /// Muting keeps capturing and keeps encoding, writing silence instead of
+    /// dropping the track. A track that stopped producing would drift out of
+    /// step with video, and would vanish from clips saved while muted.
+    pub fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
     }
 
     pub fn sample_rate(&self) -> u32 {
@@ -87,7 +100,12 @@ impl AudioTrack {
             }
 
             let start = self.next_expected_100ns.unwrap_or(chunk.wall_100ns);
-            packets.extend(self.encoder.encode(&chunk.samples, start)?);
+            if self.muted {
+                let silence = vec![0i16; chunk.samples.len()];
+                packets.extend(self.encoder.encode(&silence, start)?);
+            } else {
+                packets.extend(self.encoder.encode(&chunk.samples, start)?);
+            }
             self.next_expected_100ns = Some(start + self.frames_to_100ns(frames));
         }
 

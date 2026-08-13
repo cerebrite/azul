@@ -95,6 +95,8 @@ fn main() -> Result<()> {
             recv(hotkeys.events) -> action => match action {
                 Ok(Action::SaveClip) => recorder.save_clip(),
                 Ok(Action::ToggleRecording) => recorder.toggle_recording(),
+                // There is no window to open in headless mode.
+                Ok(Action::OpenWindow) => {}
                 Err(_) => break,
             },
             recv(recorder.events) -> event => match event {
@@ -108,6 +110,9 @@ fn main() -> Result<()> {
                         info.duration_secs,
                         info.bytes as f64 / 1_048_576.0
                     );
+                }
+                Ok(Event::ClipPending { seconds_remaining }) => {
+                    println!("clip saves in {seconds_remaining:.0}s…");
                 }
                 Ok(Event::RecordingStarted(path)) => {
                     println!("recording to {}", path.display());

@@ -22,10 +22,17 @@ use crate::ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
 
 #[derive(Debug, Clone)]
 pub enum Command {
-    /// Write the buffered content to disk.
+    /// Write the buffered content to disk. When the configuration asks for
+    /// footage from after the press, the write is deferred until that has been
+    /// captured.
     SaveClip,
     /// Start recording if idle, stop and mux if already running.
     ToggleRecording,
+    /// Stop or resume filling the replay buffer. Capture and encoding continue
+    /// either way, so resuming is instant.
+    SetBufferPaused(bool),
+    /// Mute or unmute one audio track by index.
+    SetTrackMuted(usize, bool),
     Stop,
 }
 
@@ -37,6 +44,10 @@ pub enum Event {
         fps: f64,
     },
     ClipSaved(ClipInfo),
+    /// A save is waiting to capture footage from after the press.
+    ClipPending {
+        seconds_remaining: f64,
+    },
     RecordingStarted(PathBuf),
     RecordingStopped(ClipInfo),
     /// Emitted about once a second so a UI can show buffer health without
@@ -46,7 +57,7 @@ pub enum Event {
     Stopped,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Stats {
     pub buffered_secs: f64,
     pub buffered_bytes: usize,
@@ -61,6 +72,9 @@ pub struct Stats {
     pub audio_buffered_bytes: usize,
     /// Seconds elapsed in the manual recording, if one is running.
     pub recording_secs: Option<f64>,
+    pub buffer_paused: bool,
+    /// Which audio tracks are muted, in configuration order.
+    pub muted_tracks: Vec<bool>,
 }
 
 /// Handle to a running capture thread.
@@ -108,6 +122,14 @@ impl Recorder {
         let _ = self.commands.send(Command::ToggleRecording);
     }
 
+    pub fn set_buffer_paused(&self, paused: bool) {
+        let _ = self.commands.send(Command::SetBufferPaused(paused));
+    }
+
+    pub fn set_track_muted(&self, index: usize, muted: bool) {
+        let _ = self.commands.send(Command::SetTrackMuted(index, muted));
+    }
+
     pub fn stop(&mut self) {
         let _ = self.commands.send(Command::Stop);
         if let Some(handle) = self.handle.take() {
@@ -153,21 +175,13 @@ fn run(
 
     loop {
         match commands.try_recv() {
-            Ok(Command::SaveClip) => match pipeline.save_clip(&config) {
-                Ok(info) => {
-                    log::info!(
-                        "saved {} ({:.1}s, {:.1} MB)",
-                        info.path.display(),
-                        info.duration_secs,
-                        info.bytes as f64 / 1_048_576.0
-                    );
-                    let _ = events.send(Event::ClipSaved(info));
+            Ok(Command::SaveClip) => {
+                if let Some(remaining) = pipeline.request_save(&config) {
+                    let _ = events.send(Event::ClipPending {
+                        seconds_remaining: remaining,
+                    });
                 }
-                Err(e) => {
-                    log::error!("could not save clip: {e:#}");
-                    let _ = events.send(Event::Failed(format!("{e:#}")));
-                }
-            },
+            }
             Ok(Command::ToggleRecording) => match pipeline.toggle_recording(&config) {
                 Ok(Some(started)) => {
                     log::info!("recording to {}", started.display());
@@ -179,6 +193,12 @@ fn run(
                     let _ = events.send(Event::Failed(format!("{e:#}")));
                 }
             },
+            Ok(Command::SetBufferPaused(paused)) => pipeline.buffer_paused = paused,
+            Ok(Command::SetTrackMuted(index, muted)) => {
+                if let Some(channel) = pipeline.audio.get_mut(index) {
+                    channel.track.set_muted(muted);
+                }
+            }
             Ok(Command::Stop) => break,
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => break,
@@ -186,6 +206,23 @@ fn run(
 
         next_tick += frame_interval;
         bytes_since_stats += pipeline.tick()?;
+
+        match pipeline.run_due_save(&config) {
+            Ok(Some(info)) => {
+                log::info!(
+                    "saved {} ({:.1}s, {:.1} MB)",
+                    info.path.display(),
+                    info.duration_secs,
+                    info.bytes as f64 / 1_048_576.0
+                );
+                let _ = events.send(Event::ClipSaved(info));
+            }
+            Ok(None) => {}
+            Err(e) => {
+                log::error!("could not save clip: {e:#}");
+                let _ = events.send(Event::Failed(format!("{e:#}")));
+            }
+        }
 
         let now = Instant::now();
         if now.duration_since(last_stats) >= Duration::from_secs(1) {
@@ -203,6 +240,12 @@ fn run(
                     .recording
                     .as_ref()
                     .map(|r| r.duration_secs(now_100ns())),
+                buffer_paused: pipeline.buffer_paused,
+                muted_tracks: pipeline
+                    .audio
+                    .iter()
+                    .map(|c| c.track.is_muted())
+                    .collect(),
             }));
             bytes_since_stats = 0;
             last_stats = now;
@@ -276,7 +319,7 @@ fn start_audio(config: &Config) -> Vec<AudioChannel> {
                 channels.push(AudioChannel {
                     track,
                     ring: AudioRing::new(
-                        config.buffer.length_secs,
+                        config.buffer.effective_length_secs(),
                         config.memory_limit_bytes() / 8,
                     ),
                     config: config_bytes,
@@ -298,6 +341,10 @@ struct Pipeline {
     recording: Option<Recording>,
     /// Set while waiting for the keyframe that a new recording must start on.
     recording_pending_keyframe: bool,
+    buffer_paused: bool,
+    /// A save waiting for footage from after the hotkey was pressed: the
+    /// moment it was pressed, and the moment the clip should end.
+    pending_save: Option<(i64, i64)>,
     encoder_config: EncoderConfig,
     last_surface: Option<usize>,
     frame_index: i64,
@@ -358,13 +405,18 @@ impl Pipeline {
                 }
             }
 
-            self.ring.push(StoredPacket {
-                data: packet.data,
-                pts: packet.pts,
-                dts: packet.dts,
-                is_keyframe: packet.is_keyframe,
-                wall_100ns,
-            });
+            // Pausing stops the buffer filling but leaves capture and encoding
+            // running, so resuming is instant rather than restarting the
+            // encoder.
+            if !self.buffer_paused {
+                self.ring.push(StoredPacket {
+                    data: packet.data,
+                    pts: packet.pts,
+                    dts: packet.dts,
+                    is_keyframe: packet.is_keyframe,
+                    wall_100ns,
+                });
+            }
         }
 
         self.poll_audio(now);
@@ -460,8 +512,51 @@ impl Pipeline {
         }
     }
 
-    fn save_clip(&mut self, config: &Config) -> Result<ClipInfo> {
-        let packets = self.ring.snapshot(config.buffer.clip_secs);
+    /// Schedules a save. Returns how long the clip will wait for footage from
+    /// after the press, when it waits at all.
+    fn request_save(&mut self, config: &Config) -> Option<f64> {
+        let pressed = now_100ns();
+        let after = config.buffer.after_secs.max(0.0);
+        let deadline = pressed + (after * 10_000_000.0) as i64;
+
+        // A second press while one is pending is not a second clip; it extends
+        // nothing and starting another would just duplicate the first.
+        if self.pending_save.is_some() {
+            return None;
+        }
+
+        self.pending_save = Some((pressed, deadline));
+        if after > 0.0 {
+            Some(after)
+        } else {
+            None
+        }
+    }
+
+    /// Writes the pending clip if its deadline has passed.
+    fn run_due_save(&mut self, config: &Config) -> Result<Option<ClipInfo>> {
+        let Some((pressed, deadline)) = self.pending_save else {
+            return Ok(None);
+        };
+        // Waiting on the buffer's own clock rather than the wall clock means a
+        // stalled pipeline delays the save instead of truncating the clip.
+        let newest = self.ring.newest_wall_100ns().unwrap_or(0);
+        if newest < deadline {
+            return Ok(None);
+        }
+        self.pending_save = None;
+
+        self.write_clip(config, pressed, deadline).map(Some)
+    }
+
+    fn write_clip(
+        &mut self,
+        config: &Config,
+        pressed_100ns: i64,
+        end_100ns: i64,
+    ) -> Result<ClipInfo> {
+        let from = pressed_100ns - (config.buffer.clip_secs * 10_000_000.0) as i64;
+        let packets = self.ring.snapshot_range(from, end_100ns);
         if packets.is_empty() {
             bail!("the replay buffer is empty");
         }
@@ -471,6 +566,7 @@ impl Pipeline {
 
         // Audio is gathered from the instant the video range starts, so the
         // tracks line up without a separate synchronisation step.
+        let clip_end = packets.last().map(|p| p.wall_100ns).unwrap_or(end_100ns);
         let clip_start = packets[0].wall_100ns;
         let audio: Vec<AudioTrackData> = self
             .audio
@@ -480,7 +576,14 @@ impl Pipeline {
                 sample_rate: channel.track.sample_rate(),
                 channels: channel.track.channels(),
                 audio_specific_config: channel.config.clone(),
-                packets: channel.ring.since(clip_start),
+                packets: channel
+                    .ring
+                    .since(clip_start)
+                    .into_iter()
+                    // Audio past the end of the video range would extend the
+                    // track beyond the picture.
+                    .filter(|p| p.wall_100ns <= clip_end)
+                    .collect(),
             })
             .collect();
 
@@ -535,7 +638,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
 
     let ring = PacketRing::new(
         encoder_config.fps_numerator,
-        config.buffer.length_secs,
+        config.buffer.effective_length_secs(),
         config.memory_limit_bytes(),
     );
 
@@ -548,6 +651,8 @@ fn setup(config: &Config) -> Result<Pipeline> {
         audio: start_audio(config),
         recording: None,
         recording_pending_keyframe: false,
+        buffer_paused: false,
+        pending_save: None,
         encoder_config,
         last_surface: None,
         frame_index: 0,

@@ -147,6 +147,40 @@ impl PacketRing {
         self.packets.iter().skip(start).cloned().collect()
     }
 
+    /// Packets covering the wall-clock range `from_100ns..=to_100ns`.
+    ///
+    /// Used when a clip has to include footage from after the hotkey was
+    /// pressed, where "the last N seconds" is not the range wanted. As with
+    /// [`snapshot`](Self::snapshot), the start snaps back to a keyframe.
+    pub fn snapshot_range(&self, from_100ns: i64, to_100ns: i64) -> Vec<StoredPacket> {
+        if self.packets.is_empty() {
+            return Vec::new();
+        }
+
+        let start = self
+            .keyframes
+            .iter()
+            .rev()
+            .find(|&&index| {
+                self.packets[(index - self.first_index) as usize].wall_100ns <= from_100ns
+            })
+            .or_else(|| self.keyframes.front())
+            .map(|&index| (index - self.first_index) as usize)
+            .unwrap_or(0);
+
+        self.packets
+            .iter()
+            .skip(start)
+            .take_while(|packet| packet.wall_100ns <= to_100ns)
+            .cloned()
+            .collect()
+    }
+
+    /// Wall-clock time of the newest packet held.
+    pub fn newest_wall_100ns(&self) -> Option<i64> {
+        self.packets.back().map(|p| p.wall_100ns)
+    }
+
     /// Content currently held, in seconds.
     pub fn duration_secs(&self) -> f64 {
         match (self.packets.front(), self.packets.back()) {
@@ -336,6 +370,24 @@ mod tests {
         let span = snapshot.last().unwrap().dts - snapshot.first().unwrap().dts;
         assert!(span >= 180, "snapshot spanned only {span} ticks");
         assert!(snapshot.first().unwrap().is_keyframe);
+    }
+
+    /// A range snapshot must still open on a keyframe and must not run past
+    /// the end of the range.
+    #[test]
+    fn range_snapshots_are_bounded_and_decodable() {
+        let mut ring = PacketRing::new(60, 20.0, usize::MAX);
+        fill(&mut ring, 600, 60, 100);
+
+        // Frames were stamped at 166_667 units apart, so this is roughly
+        // frames 120 through 300.
+        let from = 120 * 166_667;
+        let to = 300 * 166_667;
+        let snapshot = ring.snapshot_range(from, to);
+
+        assert!(snapshot.first().unwrap().is_keyframe);
+        assert!(snapshot.first().unwrap().wall_100ns <= from);
+        assert!(snapshot.last().unwrap().wall_100ns <= to);
     }
 
     /// Asking for more than is held yields everything, not an error.
