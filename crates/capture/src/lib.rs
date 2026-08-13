@@ -2,8 +2,10 @@
 //! to hand straight to a hardware encoder without ever touching system memory.
 
 pub mod d3d;
+pub mod nv12;
 pub mod targets;
 pub mod wgc;
 
 pub use d3d::D3dDevice;
-pub use wgc::{CaptureOptions, CaptureTarget, CapturedFrame, Capturer, is_supported};
+pub use nv12::{ColorMatrix, ColorRange, ColorSettings, Nv12Converter};
+pub use wgc::{is_supported, CaptureOptions, CaptureTarget, CapturedFrame, Capturer};
