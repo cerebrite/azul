@@ -1,2 +1,5 @@
 /target
 *.mp4
+
+# A copy of the built binary, left in the root for convenience.
+rewind.exe
