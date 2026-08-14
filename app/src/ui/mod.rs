@@ -82,6 +82,16 @@ pub struct RewindApp {
     /// Set while the window is configured as an overlay, so the style is only
     /// changed when it actually needs to change.
     is_overlay: bool,
+    /// Set once the window has been put out of the way, so that parking it
+    /// happens on the way in rather than on every frame it spends parked.
+    parked: bool,
+    /// The last horizontal position handed to the windowing layer, so it is
+    /// only told when the answer changes.
+    last_x: Option<f32>,
+    /// Set by `REWIND_FRAME_LOG`, read once rather than per frame.
+    frame_log_enabled: bool,
+    frames_drawn: u32,
+    frame_log: Instant,
 
     settings_draft: Config,
     settings_dirty: bool,
@@ -146,6 +156,11 @@ impl RewindApp {
             // something to see on a first run.
             overlay_shown: true,
             is_overlay: false,
+            parked: false,
+            last_x: None,
+            frame_log_enabled: std::env::var_os("REWIND_FRAME_LOG").is_some(),
+            frames_drawn: 0,
+            frame_log: Instant::now(),
             settings_dirty: false,
             show_advanced: false,
             settings_cache: settings::SettingsCache::default(),
@@ -338,6 +353,27 @@ impl RewindApp {
 
 impl eframe::App for RewindApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Off unless asked for. An interface that redraws when nothing has
+        // changed is the most expensive thing this application can do, and it
+        // is invisible without a count.
+        if self.frame_log_enabled {
+            self.frames_drawn += 1;
+            if self.frame_log.elapsed() >= Duration::from_secs(1) {
+                let causes: Vec<String> = ctx
+                    .repaint_causes()
+                    .iter()
+                    .map(|c| format!("{}:{}", c.file, c.line))
+                    .collect();
+                log::info!(
+                    "interface drew {} frames in the last second, repaint asked for by {:?}",
+                    self.frames_drawn,
+                    causes
+                );
+                self.frames_drawn = 0;
+                self.frame_log = Instant::now();
+            }
+        }
+
         if !self.themed {
             theme::apply(ctx);
             self.themed = true;
@@ -402,7 +438,10 @@ impl eframe::App for RewindApp {
 
         // The home list shows live figures, and a pending save counts down.
         // Elsewhere egui repaints on input alone, so an idle window is free.
-        if self.view == View::Home || self.view == View::Statistics {
+        // Not while parked: those figures are behind a window nobody can see,
+        // and this application spends most of its life in that state, with a
+        // game in front of it wanting every cycle.
+        if !self.parked && (self.view == View::Home || self.view == View::Statistics) {
             ctx.request_repaint_after(Duration::from_millis(900));
         }
 
@@ -898,16 +937,35 @@ impl RewindApp {
             let hidden_x = screen.0 as f32;
             let shown_x = (screen.0 - window::OVERLAY_WIDTH) as f32;
             let x = hidden_x - (hidden_x - shown_x) * self.slide;
-            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, 0.0)));
-        } else {
+            // Only when it actually moves. A viewport command makes egui run
+            // another pass to apply it, so sending one unconditionally is a
+            // loop that feeds itself: the window sat still while the interface
+            // redrew fifteen hundred times a second to keep telling it to stay
+            // where it already was. Rounded, because sub-pixel differences the
+            // window cannot express would keep it running forever.
+            if self.last_x != Some(x.round()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, 0.0)));
+                self.last_x = Some(x.round());
+            }
+        } else if !self.parked {
             // Fully out of the way, so park it: off-screen and off the taskbar,
             // but still a live window, which is what keeps hotkeys and
             // notifications working.
+            //
+            // Done once on the way in, not every frame. Each viewport command
+            // asks the interface for another frame to apply it on, so issuing
+            // them from a parked window is a loop that feeds itself: it held a
+            // core busy doing nothing but re-hiding an already hidden window.
+            // Waking the window clears this, and anything that needs attention
+            // while parked asks for a repaint itself.
             window::hide(hwnd);
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
                 -32000.0, -32000.0,
             )));
-            ctx.request_repaint_after(Duration::from_millis(120));
+            self.parked = true;
+            // Forgotten so that coming back out sends the position again
+            // rather than assuming the parked one still holds.
+            self.last_x = None;
         }
     }
 
@@ -1208,6 +1266,7 @@ impl RewindApp {
     /// simply behind whatever is being played.
     fn show_window(&mut self, ctx: &egui::Context) {
         self.overlay_shown = true;
+        self.parked = false;
         if let Some(hwnd) = self.hwnd.or_else(window::find_main_window) {
             self.hwnd = Some(hwnd);
             window::restore(hwnd);
