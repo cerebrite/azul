@@ -1,4 +1,4 @@
-﻿//! The settings panel.
+//! The settings panel.
 //!
 //! Most people need four things: what to capture, how long the buffer is, how
 //! good it looks, and which keys to press. Those are all that show by default.
@@ -151,7 +151,11 @@ fn capture_section(
             .width(280.0)
             .show_ui(ui, |ui| {
                 changed |= ui
-                    .selectable_value(&mut config.capture.monitor, String::new(), "Primary display")
+                    .selectable_value(
+                        &mut config.capture.monitor,
+                        String::new(),
+                        "Primary display",
+                    )
                     .changed();
                 // Cloned so the borrow of `cache` ends before the closure needs
                 // `config` mutably.
@@ -184,7 +188,10 @@ fn capture_section(
     );
 
     changed |= ui
-        .checkbox(&mut config.capture.capture_cursor, "Include the mouse cursor")
+        .checkbox(
+            &mut config.capture.capture_cursor,
+            "Include the mouse cursor",
+        )
         .changed();
     changed |= ui
         .checkbox(&mut config.capture.show_border, "Show the capture border")
@@ -425,7 +432,11 @@ fn quality_section(ui: &mut egui::Ui, config: &mut Config, advanced: bool) -> bo
             .width(180.0)
             .show_ui(ui, |ui| {
                 changed |= ui
-                    .selectable_value(&mut config.video.tuning, Tuning::HighQuality, "High quality")
+                    .selectable_value(
+                        &mut config.video.tuning,
+                        Tuning::HighQuality,
+                        "High quality",
+                    )
                     .changed();
                 changed |= ui
                     .selectable_value(&mut config.video.tuning, Tuning::LowLatency, "Low latency")
@@ -536,7 +547,10 @@ fn rate_control(ui: &mut egui::Ui, config: &mut Config) -> bool {
             .show_ui(ui, |ui| {
                 if ui
                     .selectable_label(
-                        matches!(config.video.rate_control, RateControl::ConstantQuality { .. }),
+                        matches!(
+                            config.video.rate_control,
+                            RateControl::ConstantQuality { .. }
+                        ),
                         "Constant quality",
                     )
                     .clicked()
@@ -609,7 +623,10 @@ fn rate_control(ui: &mut egui::Ui, config: &mut Config) -> bool {
                         .logarithmic(true),
                 )
                 .changed();
-            theme::hint(ui, "Wastes bits on simple scenes; useful when the pipe width is fixed.");
+            theme::hint(
+                ui,
+                "Wastes bits on simple scenes; useful when the pipe width is fixed.",
+            );
         }
     }
 
@@ -794,7 +811,10 @@ fn source_picker(
     let label = match source {
         AudioSource::SystemLoopback => "Everything playing".to_string(),
         AudioSource::Microphone => "Microphone".to_string(),
-        AudioSource::Process { executable, exclude } => {
+        AudioSource::Process {
+            executable,
+            exclude,
+        } => {
             if *exclude {
                 format!("Everything except {executable}")
             } else {

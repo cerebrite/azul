@@ -6,12 +6,10 @@
 
 mod config;
 
-pub use config::{
-    Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal,
-};
+pub use config::{Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal};
 
-use std::collections::BinaryHeap;
 use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::ffi::c_void;
 use std::ptr;
 
@@ -261,11 +259,7 @@ impl Encoder {
 
         // Output arrives in decode order, so the smallest presentation stamp
         // still outstanding belongs to this packet.
-        let dts = self
-            .pending_pts
-            .pop()
-            .map(|Reverse(v)| v)
-            .unwrap_or(pts);
+        let dts = self.pending_pts.pop().map(|Reverse(v)| v).unwrap_or(pts);
 
         Ok(Packet {
             data,
@@ -499,8 +493,7 @@ impl Encoder {
                 vui.colourDescriptionPresentFlag = 1;
                 vui.colourPrimaries = sys::NV_ENC_VUI_COLOR_PRIMARIES(primaries);
                 vui.colourMatrix = sys::NV_ENC_VUI_MATRIX_COEFFS(matrix);
-                vui.transferCharacteristics =
-                    sys::NV_ENC_VUI_TRANSFER_CHARACTERISTIC(transfer);
+                vui.transferCharacteristics = sys::NV_ENC_VUI_TRANSFER_CHARACTERISTIC(transfer);
             }
             Codec::Hevc => {
                 // SAFETY: as above, the codec selects which union member is live.
@@ -515,8 +508,7 @@ impl Encoder {
                 vui.colourDescriptionPresentFlag = 1;
                 vui.colourPrimaries = sys::NV_ENC_VUI_COLOR_PRIMARIES(primaries);
                 vui.colourMatrix = sys::NV_ENC_VUI_MATRIX_COEFFS(matrix);
-                vui.transferCharacteristics =
-                    sys::NV_ENC_VUI_TRANSFER_CHARACTERISTIC(transfer);
+                vui.transferCharacteristics = sys::NV_ENC_VUI_TRANSFER_CHARACTERISTIC(transfer);
             }
         }
     }
@@ -527,8 +519,7 @@ impl Encoder {
         for texture in textures {
             let mut resource = sys::NV_ENC_REGISTER_RESOURCE {
                 version: self.nvenc.version.register_resource(),
-                resourceType:
-                    sys::_NV_ENC_INPUT_RESOURCE_TYPE::NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX,
+                resourceType: sys::_NV_ENC_INPUT_RESOURCE_TYPE::NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX,
                 width: self.config.width,
                 height: self.config.height,
                 pitch: 0,
@@ -747,7 +738,10 @@ mod tests {
                 MipLevels: 1,
                 ArraySize: 1,
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Usage: D3D11_USAGE_IMMUTABLE,
                 BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
                 CPUAccessFlags: 0,

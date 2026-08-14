@@ -62,7 +62,10 @@ fn main() -> Result<()> {
 
     let elapsed = start.elapsed().as_secs_f64();
     println!("frames consumed: {taken} ({:.1}/s)", taken as f64 / elapsed);
-    println!("frames superseded before pickup: {}", capturer.dropped_frames());
+    println!(
+        "frames superseded before pickup: {}",
+        capturer.dropped_frames()
+    );
     if let Some(d) = last_desc {
         println!(
             "texture: {}x{} format {:?} usage {:?} bind 0x{:x}",

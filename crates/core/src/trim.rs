@@ -70,8 +70,16 @@ impl Segment {
 /// This is what makes "cut the middle out" work: mark the part to lose, invert,
 /// and what is left is the part to keep.
 pub fn invert(segments: &[Segment], duration: f64) -> Vec<Segment> {
-    let mut ordered: Vec<Segment> = segments.iter().copied().filter(|s| s.duration() > 0.0).collect();
-    ordered.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
+    let mut ordered: Vec<Segment> = segments
+        .iter()
+        .copied()
+        .filter(|s| s.duration() > 0.0)
+        .collect();
+    ordered.sort_by(|a, b| {
+        a.start
+            .partial_cmp(&b.start)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     // Overlapping ranges would otherwise produce negative gaps.
     let mut merged: Vec<Segment> = Vec::new();
@@ -100,8 +108,8 @@ pub fn invert(segments: &[Segment], duration: f64) -> Vec<Segment> {
 /// Reports where a trim would cut without writing anything, so a UI can show
 /// the real in-point before the user commits.
 pub fn preview(source: &Path, start_secs: f64, end_secs: f64) -> Result<TrimPoints> {
-    let mut file = File::open(source)
-        .with_context(|| format!("could not open {}", source.display()))?;
+    let mut file =
+        File::open(source).with_context(|| format!("could not open {}", source.display()))?;
     let reader = Mp4Reader::open(&mut file)?;
     let video = reader
         .video_track()
@@ -147,8 +155,8 @@ pub fn export(source: &Path, output: &Path, segments: &[Segment]) -> Result<Clip
         bail!("refusing to overwrite the source clip; choose a different name");
     }
 
-    let mut file = File::open(source)
-        .with_context(|| format!("could not open {}", source.display()))?;
+    let mut file =
+        File::open(source).with_context(|| format!("could not open {}", source.display()))?;
     let reader = Mp4Reader::open(&mut file)?;
 
     let video = reader
@@ -236,7 +244,10 @@ pub fn export(source: &Path, output: &Path, segments: &[Segment]) -> Result<Clip
             continue;
         };
         if audio_specific_config.is_empty() {
-            log::warn!("audio track {:?} has no configuration; skipping", track.name);
+            log::warn!(
+                "audio track {:?} has no configuration; skipping",
+                track.name
+            );
             continue;
         }
 
@@ -300,8 +311,8 @@ pub fn export(source: &Path, output: &Path, segments: &[Segment]) -> Result<Clip
         std::fs::create_dir_all(parent)
             .with_context(|| format!("could not create {}", parent.display()))?;
     }
-    let out_file = File::create(output)
-        .with_context(|| format!("could not create {}", output.display()))?;
+    let out_file =
+        File::create(output).with_context(|| format!("could not create {}", output.display()))?;
     let mut out = BufWriter::new(out_file);
 
     let mut staging = File::open(source)?;
@@ -482,10 +493,10 @@ mod tests {
         // The trim began at the 1s keyframe, which is sample 60.
         for (index, sample) in output_video.samples.iter().enumerate() {
             let original = &source_video.samples[60 + index];
-            let from_source =
-                &source_bytes[original.offset as usize..(original.offset + original.size as u64) as usize];
-            let from_output =
-                &output_bytes[sample.offset as usize..(sample.offset + sample.size as u64) as usize];
+            let from_source = &source_bytes
+                [original.offset as usize..(original.offset + original.size as u64) as usize];
+            let from_output = &output_bytes
+                [sample.offset as usize..(sample.offset + sample.size as u64) as usize];
             assert_eq!(from_source, from_output, "sample {index} was altered");
         }
 

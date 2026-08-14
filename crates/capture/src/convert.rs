@@ -1,4 +1,4 @@
-﻿//! GPU colour conversion from the captured BGRA surface into a format the
+//! GPU colour conversion from the captured BGRA surface into a format the
 //! hardware encoder accepts.
 //!
 //! Two chroma layouts are supported. NV12 subsamples colour to a quarter
@@ -15,9 +15,10 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11Buffer, ID3D11ComputeShader, ID3D11ShaderResourceView, ID3D11Texture2D,
     ID3D11UnorderedAccessView, D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET,
     D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_UNORDERED_ACCESS, D3D11_BUFFER_DESC,
-    D3D11_CPU_ACCESS_WRITE, D3D11_FEATURE_FORMAT_SUPPORT2, D3D11_FEATURE_DATA_FORMAT_SUPPORT2,
+    D3D11_CPU_ACCESS_WRITE, D3D11_FEATURE_DATA_FORMAT_SUPPORT2, D3D11_FEATURE_FORMAT_SUPPORT2,
     D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE, D3D11_MAP_WRITE_DISCARD, D3D11_RESOURCE_MISC_SHARED,
-    D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV, D3D11_TEX2D_UAV, D3D11_TEXTURE2D_DESC, D3D11_UAV_DIMENSION_TEXTURE2D,
+    D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV,
+    D3D11_TEX2D_UAV, D3D11_TEXTURE2D_DESC, D3D11_UAV_DIMENSION_TEXTURE2D,
     D3D11_UNORDERED_ACCESS_VIEW_DESC, D3D11_UNORDERED_ACCESS_VIEW_DESC_0, D3D11_USAGE_DEFAULT,
     D3D11_USAGE_DYNAMIC,
 };
@@ -426,8 +427,12 @@ fn create_texture(
 
     let mut texture = None;
     // SAFETY: the descriptor is fully initialised and no initial data is given.
-    unsafe { device.device.CreateTexture2D(&desc, None, Some(&mut texture)) }
-        .with_context(|| format!("failed to create the {format:?} encoder surface"))?;
+    unsafe {
+        device
+            .device
+            .CreateTexture2D(&desc, None, Some(&mut texture))
+    }
+    .with_context(|| format!("failed to create the {format:?} encoder surface"))?;
     Ok(texture.expect("CreateTexture2D succeeded with no texture"))
 }
 
@@ -569,7 +574,10 @@ mod tests {
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: D3D11_USAGE_IMMUTABLE,
             BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
             CPUAccessFlags: 0,
@@ -581,8 +589,12 @@ mod tests {
             SysMemSlicePitch: 0,
         };
         let mut source = None;
-        unsafe { device.device.CreateTexture2D(&desc, Some(&init), Some(&mut source)) }
-            .expect("source texture");
+        unsafe {
+            device
+                .device
+                .CreateTexture2D(&desc, Some(&init), Some(&mut source))
+        }
+        .expect("source texture");
         let source = source.unwrap();
 
         let index = converter.convert(&device, &source).expect("convert");
@@ -594,15 +606,22 @@ mod tests {
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT_NV12,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: D3D11_USAGE_STAGING,
             BindFlags: 0,
             CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
             MiscFlags: 0,
         };
         let mut staging = None;
-        unsafe { device.device.CreateTexture2D(&staging_desc, None, Some(&mut staging)) }
-            .expect("staging texture");
+        unsafe {
+            device
+                .device
+                .CreateTexture2D(&staging_desc, None, Some(&mut staging))
+        }
+        .expect("staging texture");
         let staging = staging.unwrap();
 
         let output = converter.surfaces()[index].texture.clone();

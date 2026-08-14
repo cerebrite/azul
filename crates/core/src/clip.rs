@@ -5,9 +5,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use rewind_mux::{
-    annexb, mp4::VideoTrack, Mp4Builder, ParameterSets, Sample, VideoCodec,
-};
+use rewind_mux::{annexb, mp4::VideoTrack, Mp4Builder, ParameterSets, Sample, VideoCodec};
 use rewind_nvenc::Codec;
 
 use crate::ring::{AudioPacket, StoredPacket};
@@ -122,7 +120,8 @@ pub fn write_clip(
         std::fs::create_dir_all(parent)
             .with_context(|| format!("could not create {}", parent.display()))?;
     }
-    let file = File::create(path).with_context(|| format!("could not create {}", path.display()))?;
+    let file =
+        File::create(path).with_context(|| format!("could not create {}", path.display()))?;
     let mut out = BufWriter::new(file);
     let bytes = builder
         .write(&mut out)
@@ -150,7 +149,8 @@ fn add_audio_track(
         .packets
         .iter()
         .filter(|p| {
-            let end = p.wall_100ns + p.frames as i64 * 10_000_000 / source.sample_rate.max(1) as i64;
+            let end =
+                p.wall_100ns + p.frames as i64 * 10_000_000 / source.sample_rate.max(1) as i64;
             end > clip_start_100ns
         })
         .collect();
@@ -159,7 +159,10 @@ fn add_audio_track(
         return false;
     };
     if source.audio_specific_config.is_empty() {
-        log::warn!("track '{}' has no decoder configuration; skipping", source.name);
+        log::warn!(
+            "track '{}' has no decoder configuration; skipping",
+            source.name
+        );
         return false;
     }
 
@@ -181,7 +184,13 @@ fn add_audio_track(
             track,
             // Every AAC frame decodes independently, so all of them are sync
             // samples.
-            Sample::inline(packet.data.clone(), dts.max(0) as u64, packet.frames, 0, true),
+            Sample::inline(
+                packet.data.clone(),
+                dts.max(0) as u64,
+                packet.frames,
+                0,
+                true,
+            ),
         );
         // Packets are laid out back to back rather than at their own
         // timestamps: the capture layer already guarantees continuity by

@@ -16,13 +16,13 @@ use serde::{Deserialize, Serialize};
 use windows::core::{implement, Interface, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eRender, ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
-    IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl,
-    IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
-    AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
-    PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+    eCapture, eConsole, eRender, ActivateAudioInterfaceAsync,
+    IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
+    IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, IMMDevice,
+    IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK, AUDIOCLIENT_ACTIVATION_PARAMS,
+    AUDIOCLIENT_ACTIVATION_PARAMS_0, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+    AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
     PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
     WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
 };
@@ -35,11 +35,11 @@ const SUBTYPE_PCM: windows::core::GUID =
     windows::core::GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71);
 const SUBTYPE_IEEE_FLOAT: windows::core::GUID =
     windows::core::GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     COINIT_MULTITHREADED,
 };
-use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 use windows::Win32::System::Variant::VT_BLOB;
 
@@ -151,8 +151,8 @@ fn capture_thread(
     // SAFETY: the client is initialised and the handle is valid.
     unsafe { client.SetEventHandle(event) }.context("could not attach the audio event")?;
 
-    let capture: IAudioCaptureClient = unsafe { client.GetService() }
-        .context("could not obtain the WASAPI capture interface")?;
+    let capture: IAudioCaptureClient =
+        unsafe { client.GetService() }.context("could not obtain the WASAPI capture interface")?;
 
     // SAFETY: the client is fully configured.
     unsafe { client.Start() }.context("could not start the audio client")?;
@@ -284,16 +284,8 @@ fn initialise_shared(client: &IAudioClient, loopback: bool) -> Result<StreamForm
     const BUFFER_100NS: i64 = 2_000_000;
     // SAFETY: `mix` is the device's own format, which shared mode always
     // accepts.
-    let result = unsafe {
-        client.Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            flags,
-            BUFFER_100NS,
-            0,
-            mix,
-            None,
-        )
-    };
+    let result =
+        unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_100NS, 0, mix, None) };
     // SAFETY: `mix` came from GetMixFormat, which allocates with CoTaskMemAlloc.
     unsafe { CoTaskMemFree(Some(mix as *const _)) };
     result.context("could not initialise the audio client")?;
@@ -348,7 +340,9 @@ fn describe_format(wave: *const WAVEFORMATEX) -> Result<StreamFormat> {
         // WAVEFORMATEXTENSIBLE is packed, so the GUID is copied out rather
         // than referenced in place.
         // SAFETY: the extensible tag guarantees the larger struct is present.
-        let subformat = unsafe { std::ptr::addr_of!((*(wave as *const WAVEFORMATEXTENSIBLE)).SubFormat).read_unaligned() };
+        let subformat = unsafe {
+            std::ptr::addr_of!((*(wave as *const WAVEFORMATEXTENSIBLE)).SubFormat).read_unaligned()
+        };
         if subformat == SUBTYPE_IEEE_FLOAT {
             SampleFormat::F32
         } else if subformat == SUBTYPE_PCM {
@@ -448,8 +442,7 @@ fn activate_process_loopback(pid: u32, exclude: bool) -> Result<IAudioClient> {
     // SAFETY: an auto-reset event used only by the handler below.
     let done = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }
         .context("could not create the activation event")?;
-    let handler: IActivateAudioInterfaceCompletionHandler =
-        ActivationHandler { done }.into();
+    let handler: IActivateAudioInterfaceCompletionHandler = ActivationHandler { done }.into();
 
     // SAFETY: every argument outlives the call, and the handler keeps the event
     // alive until it fires.

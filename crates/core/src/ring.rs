@@ -184,9 +184,7 @@ impl PacketRing {
     /// Content currently held, in seconds.
     pub fn duration_secs(&self) -> f64 {
         match (self.packets.front(), self.packets.back()) {
-            (Some(first), Some(last)) => {
-                (last.dts - first.dts) as f64 / self.timescale as f64
-            }
+            (Some(first), Some(last)) => (last.dts - first.dts) as f64 / self.timescale as f64,
             _ => 0.0,
         }
     }
@@ -321,7 +319,10 @@ mod tests {
                 wall_100ns: i * 166_667,
             });
         }
-        assert!(ring.is_empty(), "non-keyframes were kept with no keyframe to decode from");
+        assert!(
+            ring.is_empty(),
+            "non-keyframes were kept with no keyframe to decode from"
+        );
     }
 
     #[test]
@@ -349,7 +350,11 @@ mod tests {
         let mut ring = PacketRing::new(60, 5.0, usize::MAX);
         fill(&mut ring, 6000, 60, 100);
         // Five seconds of history plus at most one extra group.
-        assert!(ring.duration_secs() <= 7.0, "{:.2}s held", ring.duration_secs());
+        assert!(
+            ring.duration_secs() <= 7.0,
+            "{:.2}s held",
+            ring.duration_secs()
+        );
         assert!(ring.bytes() <= 7 * 60 * 100);
     }
 

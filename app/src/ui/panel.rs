@@ -1,4 +1,4 @@
-﻿//! The main panel: a single vertical list of what you can do right now.
+//! The main panel: a single vertical list of what you can do right now.
 //!
 //! Modelled on the overlay in NVIDIA's tool, because that shape is right for
 //! something opened mid-game, every action is one glance and one click away,
@@ -22,16 +22,12 @@ pub fn row(
 ) -> egui::Response {
     let height = 58.0;
     let width = ui.available_width();
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
 
     let hovered = response.hovered();
     if hovered {
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(6),
-            theme::ROW_HOVER,
-        );
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(6), theme::ROW_HOVER);
     }
 
     let painter = ui.painter();
@@ -60,7 +56,11 @@ pub fn row(
             draw_chevron(painter, egui::pos2(rect.max.x - 22.0, rect.center().y));
         }
         Trailing::State { text, on } => {
-            let colour = if on { theme::GOOD } else { theme::TEXT_SECONDARY };
+            let colour = if on {
+                theme::GOOD
+            } else {
+                theme::TEXT_SECONDARY
+            };
             painter.text(
                 egui::pos2(rect.max.x - 20.0, rect.center().y),
                 egui::Align2::RIGHT_CENTER,
@@ -120,7 +120,12 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
     match icon {
         Icon::Gallery => {
             let rect = egui::Rect::from_center_size(centre, egui::vec2(r * 2.0, r * 1.6));
-            painter.rect_stroke(rect, egui::CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                rect,
+                egui::CornerRadius::same(2),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
             // A horizon line and a sun, the conventional picture glyph.
             painter.line_segment(
                 [
@@ -136,11 +141,7 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
                 ],
                 stroke,
             );
-            painter.circle_filled(
-                egui::pos2(rect.max.x - 5.0, rect.min.y + 5.0),
-                1.8,
-                colour,
-            );
+            painter.circle_filled(egui::pos2(rect.max.x - 5.0, rect.min.y + 5.0), 1.8, colour);
         }
         Icon::Record => {
             painter.circle_stroke(centre, r, stroke);
@@ -166,10 +167,8 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
             // radius more than half its width, which rounds a capsule into a
             // blob: at this size it read as the digit zero rather than a
             // microphone.
-            let body = egui::Rect::from_center_size(
-                centre - egui::vec2(0.0, 3.0),
-                egui::vec2(8.0, 12.0),
-            );
+            let body =
+                egui::Rect::from_center_size(centre - egui::vec2(0.0, 3.0), egui::vec2(8.0, 12.0));
             painter.rect_filled(body, egui::CornerRadius::same(4), colour);
             // The cradle, drawn as an arc under the capsule.
             let mut cradle = Vec::with_capacity(13);
@@ -214,7 +213,11 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
                     ));
                 }
                 // The outer arc a little lighter, so they stay distinct.
-                let tint = if index == 0 { colour } else { colour.gamma_multiply(0.7) };
+                let tint = if index == 0 {
+                    colour
+                } else {
+                    colour.gamma_multiply(0.7)
+                };
                 painter.add(egui::Shape::line(arc, egui::Stroke::new(1.6, tint)));
             }
         }
@@ -309,8 +312,7 @@ pub fn icon_button_enabled(
     tint: egui::Color32,
     enabled: bool,
 ) -> egui::Response {
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(32.0, 28.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(32.0, 28.0), egui::Sense::click());
 
     let fill = if !enabled {
         theme::CONTROL
@@ -346,8 +348,7 @@ pub fn icon_button_enabled(
 /// A borderless icon button, for a window control that should not look like a
 /// piece of the interface it sits in.
 pub fn plain_icon_button(ui: &mut egui::Ui, symbol: Symbol, tooltip: &str) -> egui::Response {
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(34.0, 28.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(34.0, 28.0), egui::Sense::click());
 
     if response.hovered() {
         ui.painter()
@@ -463,18 +464,12 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
         Symbol::Cut => {
             let end = egui::vec2(5.0, 9.0);
             painter.rect_filled(
-                egui::Rect::from_center_size(
-                    egui::pos2(centre.x - 6.5, centre.y),
-                    end,
-                ),
+                egui::Rect::from_center_size(egui::pos2(centre.x - 6.5, centre.y), end),
                 egui::CornerRadius::same(2),
                 colour,
             );
             painter.rect_filled(
-                egui::Rect::from_center_size(
-                    egui::pos2(centre.x + 6.5, centre.y),
-                    end,
-                ),
+                egui::Rect::from_center_size(egui::pos2(centre.x + 6.5, centre.y), end),
                 egui::CornerRadius::same(2),
                 colour,
             );
@@ -585,8 +580,8 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
             let mut points = Vec::with_capacity(20);
             for step in 0..=20 {
                 // Three quarters of a turn, leaving a gap for the head.
-                let angle = std::f32::consts::PI * 0.35
-                    + step as f32 / 20.0 * std::f32::consts::PI * 1.55;
+                let angle =
+                    std::f32::consts::PI * 0.35 + step as f32 / 20.0 * std::f32::consts::PI * 1.55;
                 points.push(egui::pos2(
                     centre.x + radius * angle.cos(),
                     centre.y + radius * angle.sin(),
@@ -631,4 +626,3 @@ fn draw_chevron(painter: &egui::Painter, centre: egui::Pos2) {
         stroke,
     );
 }
-

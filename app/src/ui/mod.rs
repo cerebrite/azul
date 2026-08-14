@@ -237,7 +237,8 @@ impl RewindApp {
                             format!("Clipped the last {:.0} seconds", info.duration_secs),
                             format!("{name} - {:.0} MB", info.bytes as f64 / 1_048_576.0),
                         );
-                        messages.push((format!("Saved {name} ({:.1}s)", info.duration_secs), false));
+                        messages
+                            .push((format!("Saved {name} ({:.1}s)", info.duration_secs), false));
                         rescan = true;
                     }
                     Event::RecordingStarted(_) => {
@@ -273,14 +274,15 @@ impl RewindApp {
                             "Clipping...",
                             format!("Capturing {seconds_remaining:.0}s more, then saving"),
                         );
-                        messages.push((
-                            format!("Clip will save in {seconds_remaining:.0}s"),
-                            false,
-                        ));
+                        messages
+                            .push((format!("Clip will save in {seconds_remaining:.0}s"), false));
                     }
                     Event::Failed(message) => {
-                        self.toasts
-                            .show(toast::Kind::Problem, "Something went wrong", message.clone());
+                        self.toasts.show(
+                            toast::Kind::Problem,
+                            "Something went wrong",
+                            message.clone(),
+                        );
                         messages.push((message, true));
                     }
                     Event::Stopped => {}
@@ -344,9 +346,8 @@ impl RewindApp {
 
         // Keep whatever was selected pointed at the same file, since the list is
         // sorted by time and a new clip shifts every index.
-        self.selected_clip = previously.and_then(|path| {
-            self.clips.iter().position(|c| c.path == path)
-        });
+        self.selected_clip =
+            previously.and_then(|path| self.clips.iter().position(|c| c.path == path));
 
         // Drop thumbnails for clips that are gone, so a long session of saving
         // and deleting does not accumulate textures.
@@ -536,7 +537,11 @@ impl eframe::App for RewindApp {
                     // becoming permanent clutter.
                     if let Some((message, is_error)) = self.status_message.clone() {
                         if self.status_shown_at.elapsed() < Duration::from_secs(8) {
-                            let colour = if is_error { theme::BAD } else { theme::TEXT_SECONDARY };
+                            let colour = if is_error {
+                                theme::BAD
+                            } else {
+                                theme::TEXT_SECONDARY
+                            };
                             ui.colored_label(colour, message);
                         } else {
                             self.status_message = None;
@@ -591,7 +596,10 @@ impl RewindApp {
                 clips::format_duration(self.stats.recording_secs.unwrap_or(0.0))
             )
         } else {
-            format!("{}, start", keybind::describe(&self.config.hotkeys.toggle_recording))
+            format!(
+                "{}, start",
+                keybind::describe(&self.config.hotkeys.toggle_recording)
+            )
         };
         let record = panel::row(
             ui,
@@ -633,7 +641,11 @@ impl RewindApp {
             "Instant replay",
             &replay_state,
             panel::Trailing::State {
-                text: if self.stats.buffer_paused { "Off" } else { "On" },
+                text: if self.stats.buffer_paused {
+                    "Off"
+                } else {
+                    "On"
+                },
                 on: !self.stats.buffer_paused,
             },
         );
@@ -760,9 +772,11 @@ impl RewindApp {
         if self.clips.is_empty() {
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new("No clips yet, press the hotkey during something worth keeping.")
-                    .small()
-                    .color(theme::TEXT_SECONDARY),
+                egui::RichText::new(
+                    "No clips yet, press the hotkey during something worth keeping.",
+                )
+                .small()
+                .color(theme::TEXT_SECONDARY),
             );
             ui.add_space(6.0);
             return;
@@ -831,7 +845,11 @@ impl RewindApp {
             egui::CornerRadius::same(3),
             egui::Color32::from_rgba_unmultiplied(0, 0, 0, 190),
         );
-        painter.galley(label_pos + egui::vec2(4.0, 2.0), galley, egui::Color32::WHITE);
+        painter.galley(
+            label_pos + egui::vec2(4.0, 2.0),
+            galley,
+            egui::Color32::WHITE,
+        );
 
         if response.clicked() {
             self.selected_clip = Some(index);
@@ -870,7 +888,11 @@ impl RewindApp {
         let mut bindings = Vec::new();
         let mut unusable = Vec::new();
         for (binding, action, label) in [
-            (&self.config.hotkeys.save_clip, Action::SaveClip, "save clip"),
+            (
+                &self.config.hotkeys.save_clip,
+                Action::SaveClip,
+                "save clip",
+            ),
             (
                 &self.config.hotkeys.toggle_recording,
                 Action::ToggleRecording,
@@ -896,7 +918,10 @@ impl RewindApp {
                     self.note("Hotkeys updated.", false);
                 } else {
                     self.note(
-                        format!("Hotkeys updated, but {} is not usable.", unusable.join(" and ")),
+                        format!(
+                            "Hotkeys updated, but {} is not usable.",
+                            unusable.join(" and ")
+                        ),
                         true,
                     );
                 }
@@ -1084,9 +1109,10 @@ impl RewindApp {
                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                 egui::Color32::WHITE,
             ),
-            None => ui
-                .painter()
-                .rect_filled(thumb, egui::CornerRadius::same(4), theme::TIMELINE_BG),
+            None => {
+                ui.painter()
+                    .rect_filled(thumb, egui::CornerRadius::same(4), theme::TIMELINE_BG)
+            }
         };
 
         let clip = &self.clips[index];
@@ -1123,7 +1149,8 @@ impl RewindApp {
             editor::Outcome::None => {}
             editor::Outcome::Exported(message) => {
                 self.note(message.clone(), false);
-                self.toasts.show(toast::Kind::Saved, "Clip exported", message);
+                self.toasts
+                    .show(toast::Kind::Saved, "Clip exported", message);
                 self.refresh_clips();
             }
             editor::Outcome::Failed(message) => self.note(message, true),

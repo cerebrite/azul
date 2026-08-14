@@ -12,11 +12,11 @@ use rewind_mux::demux::TrackKind;
 use rewind_mux::{Mp4Reader, VideoCodec};
 use windows::core::{Interface, PCWSTR};
 use windows::Win32::Media::MediaFoundation::{
-    IMF2DBuffer, IMFAttributes, IMFMediaType, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
-    MFCreateSourceReaderFromURL, MFMediaType_Video, MFStartup, MFVideoFormat_RGB32,
-    MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
-    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MFSTARTUP_LITE,
+    IMF2DBuffer, IMFAttributes, IMFMediaType, IMFSourceReader, MFCreateAttributes,
+    MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video, MFStartup,
+    MFVideoFormat_RGB32, MFSTARTUP_LITE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
+    MF_MT_SUBTYPE, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
+    MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 
@@ -68,10 +68,9 @@ fn preview_size((width, height): (u32, u32), max_height: u32) -> Option<(u32, u3
 fn native_frame_size(reader: &IMFSourceReader) -> Option<(u32, u32)> {
     // SAFETY: the reader is live; the first video stream and its first type
     // are the documented selectors.
-    let native = unsafe {
-        reader.GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, 0)
-    }
-    .ok()?;
+    let native =
+        unsafe { reader.GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, 0) }
+            .ok()?;
     // SAFETY: frame size is packed as two 32-bit halves of one 64-bit value.
     let packed = unsafe { native.GetUINT64(&MF_MT_FRAME_SIZE) }.ok()?;
     let (width, height) = ((packed >> 32) as u32, (packed & 0xFFFF_FFFF) as u32);
@@ -125,10 +124,7 @@ impl FrameDecoder {
 
         crate::preview::init_media_foundation()?;
 
-        let wide: Vec<u16> = path
-            .as_os_str()
-            .encode_wide_nul()
-            .collect::<Vec<u16>>();
+        let wide: Vec<u16> = path.as_os_str().encode_wide_nul().collect::<Vec<u16>>();
 
         // Advanced video processing lets the reader convert to RGB32 for us,
         // whatever the decoder natively produces.
@@ -144,10 +140,8 @@ impl FrameDecoder {
         }
 
         // SAFETY: `wide` is NUL-terminated and outlives the call.
-        let reader = unsafe {
-            MFCreateSourceReaderFromURL(PCWSTR(wide.as_ptr()), &attributes)
-        }
-        .with_context(|| format!("could not open {} for preview", path.display()))?;
+        let reader = unsafe { MFCreateSourceReaderFromURL(PCWSTR(wide.as_ptr()), &attributes) }
+            .with_context(|| format!("could not open {} for preview", path.display()))?;
 
         // The size to ask for, worked out from what the file actually holds so
         // the shape is kept.
@@ -176,11 +170,7 @@ impl FrameDecoder {
         // SAFETY: the reader is live and the stream index is the documented
         // "first video stream" selector.
         let set = unsafe {
-            reader.SetCurrentMediaType(
-                MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
-                None,
-                &output,
-            )
+            reader.SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, None, &output)
         };
 
         // Not every decoder will scale on the way out. Falling back to the
@@ -204,10 +194,9 @@ impl FrameDecoder {
         }
 
         // SAFETY: the reader is live and configured.
-        let current: IMFMediaType = unsafe {
-            reader.GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32)
-        }
-        .context("could not read the preview format")?;
+        let current: IMFMediaType =
+            unsafe { reader.GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32) }
+                .context("could not read the preview format")?;
         // SAFETY: frame size is packed as two 32-bit values in one 64-bit
         // attribute, which is how Media Foundation stores it.
         let packed = unsafe { current.GetUINT64(&MF_MT_FRAME_SIZE) }
@@ -391,10 +380,7 @@ unsafe fn rows_to_rgba(scanline0: *const u8, pitch: i32, width: u32, height: u32
     for row in 0..height {
         // SAFETY: the caller guarantees `height` rows exist at this spacing.
         let src_row = unsafe {
-            std::slice::from_raw_parts(
-                scanline0.offset(row as isize * pitch as isize),
-                out_stride,
-            )
+            std::slice::from_raw_parts(scanline0.offset(row as isize * pitch as isize), out_stride)
         };
         let dst_row = &mut out[row * out_stride..(row + 1) * out_stride];
         for (dst, src) in dst_row.chunks_exact_mut(4).zip(src_row.chunks_exact(4)) {

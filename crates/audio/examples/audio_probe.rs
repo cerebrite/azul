@@ -18,10 +18,7 @@ fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let which = args.next().unwrap_or_else(|| "system".into());
     let path = args.next().unwrap_or_else(|| "out.aac".into());
-    let seconds: u64 = args
-        .next()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(5);
+    let seconds: u64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(5);
 
     let source = match which.as_str() {
         "system" => AudioSource::SystemLoopback,
@@ -63,8 +60,19 @@ fn main() -> Result<()> {
         if chunk.silent {
             silent_chunks += 1;
         }
-        peak = peak.max(chunk.samples.iter().map(|s| s.saturating_abs()).max().unwrap_or(0));
-        log::debug!("chunk: {} frames, silent={}", chunk.samples.len() / 2, chunk.silent);
+        peak = peak.max(
+            chunk
+                .samples
+                .iter()
+                .map(|s| s.saturating_abs())
+                .max()
+                .unwrap_or(0),
+        );
+        log::debug!(
+            "chunk: {} frames, silent={}",
+            chunk.samples.len() / 2,
+            chunk.silent
+        );
 
         if std::env::var_os("REWIND_NO_ENCODE").is_some() {
             continue;
@@ -84,7 +92,10 @@ fn main() -> Result<()> {
     }
     out.flush()?;
 
-    println!("captured {frames} frames ({:.2}s of audio)", frames as f64 / capture.sample_rate as f64);
+    println!(
+        "captured {frames} frames ({:.2}s of audio)",
+        frames as f64 / capture.sample_rate as f64
+    );
     println!("{silent_chunks} silent buffers, peak amplitude {peak}");
     println!("{packets} AAC packets, {bytes} bytes -> {path}");
 

@@ -15,8 +15,7 @@ use anyhow::{bail, Result};
 use rewind_capture::{Chroma, ColorSettings, Converter, D3dDevice};
 use rewind_nvenc::{Encoder, EncoderConfig, Preset, RateControl, Tuning};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_IMMUTABLE,
+    D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC, D3D11_USAGE_IMMUTABLE,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 
@@ -26,9 +25,9 @@ const HEIGHT: u32 = 480;
 /// The colours written, in order, one per frame. Saturated primaries are the
 /// harshest test of chroma handling.
 const COLOURS: [(u8, u8, u8); 4] = [
-    (255, 0, 0),   // red
-    (0, 255, 0),   // green
-    (0, 0, 255),   // blue
+    (255, 0, 0),     // red
+    (0, 255, 0),     // green
+    (0, 0, 255),     // blue
     (255, 255, 255), // white
 ];
 
@@ -96,7 +95,10 @@ fn main() -> Result<()> {
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: D3D11_USAGE_IMMUTABLE,
             BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
             CPUAccessFlags: 0,

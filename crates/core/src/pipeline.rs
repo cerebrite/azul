@@ -243,11 +243,7 @@ fn run(
                     .as_ref()
                     .map(|r| r.duration_secs(now_100ns())),
                 buffer_paused: pipeline.buffer_paused,
-                muted_tracks: pipeline
-                    .audio
-                    .iter()
-                    .map(|c| c.track.is_muted())
-                    .collect(),
+                muted_tracks: pipeline.audio.iter().map(|c| c.track.is_muted()).collect(),
             }));
             bytes_since_stats = 0;
             last_stats = now;
@@ -393,7 +389,10 @@ impl Pipeline {
         let force_keyframe = self.recording_pending_keyframe;
 
         let mut bytes = 0;
-        for packet in self.encoder.encode(surface, self.frame_index, force_keyframe)? {
+        for packet in self
+            .encoder
+            .encode(surface, self.frame_index, force_keyframe)?
+        {
             bytes += packet.data.len();
 
             if let Some(recording) = &mut self.recording {
@@ -435,8 +434,7 @@ impl Pipeline {
                 Ok(packets) => {
                     for packet in packets {
                         if let Some(recording) = &mut self.recording {
-                            if let Err(e) =
-                                recording.push_audio(index, &packet.data, packet.frames)
+                            if let Err(e) = recording.push_audio(index, &packet.data, packet.frames)
                             {
                                 log::error!("could not write audio to the recording: {e:#}");
                             }
@@ -677,7 +675,10 @@ fn resolve_target(config: &Config) -> Result<(CaptureTarget, u32, u32)> {
             .into_iter()
             .find(|w| w.title.to_lowercase().contains(&needle))
             .with_context(|| {
-                format!("no visible window matching '{}'", config.capture.window_title)
+                format!(
+                    "no visible window matching '{}'",
+                    config.capture.window_title
+                )
             })?;
         log::info!("capturing window '{}'", window.title);
         // The window's size is only known once the capture item exists, so the

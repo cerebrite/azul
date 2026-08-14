@@ -1,5 +1,6 @@
 //! Rewind: a replay buffer and nothing else.
 
+mod mark;
 mod ui;
 
 use std::path::PathBuf;
@@ -29,7 +30,9 @@ fn main() -> Result<()> {
     if let Some(at) = args.iter().position(|a| a == "--trim") {
         let rest = &args[at + 1..];
         if rest.len() < 4 {
-            eprintln!("usage: rewind --trim <input.mp4> <output.mp4> <start-seconds> <end-seconds>");
+            eprintln!(
+                "usage: rewind --trim <input.mp4> <output.mp4> <start-seconds> <end-seconds>"
+            );
             std::process::exit(2);
         }
         return trim_clip(&rest[0], &rest[1], rest[2].parse()?, rest[3].parse()?);
@@ -67,12 +70,7 @@ fn main() -> Result<()> {
     let save_key = describe(&config.hotkeys.save_clip);
     let record_key = describe(&config.hotkeys.toggle_recording);
     let audio_names: Vec<String> = if config.audio.enabled {
-        config
-            .audio
-            .tracks
-            .iter()
-            .map(|t| t.name.clone())
-            .collect()
+        config.audio.tracks.iter().map(|t| t.name.clone()).collect()
     } else {
         Vec::new()
     };
@@ -246,7 +244,11 @@ fn list_targets() {
             monitor.device_name,
             monitor.width,
             monitor.height,
-            if monitor.is_primary { "  (primary)" } else { "" }
+            if monitor.is_primary {
+                "  (primary)"
+            } else {
+                ""
+            }
         );
     }
 

@@ -3,3 +3,6 @@
 
 # A copy of the built binary, left in the root for convenience.
 rewind.exe
+
+# Built installers. They belong on a release, not in the history.
+/installer/output

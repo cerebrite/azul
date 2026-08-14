@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      # bindgen reads the vendored NVENC header through libclang. The runner
+      # ships LLVM, but not on the path the local build expects.
+      - name: Point bindgen at LLVM
+        run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --release
+
+      # The NVENC library is loaded from the driver at runtime, so a runner
+      # with no NVIDIA card still builds and still runs every test. Only
+      # capturing and encoding need the hardware, and nothing here does that.
+      - run: cargo build --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rewind.exe
+          path: target/release/rewind.exe
+
+  installer:
+    # Only for a tagged version: an installer for an arbitrary commit is
+    # something people would install by mistake.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Point bindgen at LLVM
+        run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+      - run: cargo build --release
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build the installer
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\rewind.iss
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: installer/output/*.exe
+          generate_release_notes: true

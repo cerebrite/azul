@@ -144,6 +144,9 @@ mod tests {
     #[test]
     fn genuine_three_bytes_survive() {
         let raw = [0x01, 0x03, 0x00, 0x03];
-        assert_eq!(remove_emulation_prevention(&raw), vec![0x01, 0x03, 0x00, 0x03]);
+        assert_eq!(
+            remove_emulation_prevention(&raw),
+            vec![0x01, 0x03, 0x00, 0x03]
+        );
     }
 }

@@ -122,5 +122,3 @@ pub fn restore(hwnd: HWND) {
         let _ = SetForegroundWindow(hwnd);
     }
 }
-
-

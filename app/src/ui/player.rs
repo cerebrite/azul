@@ -268,19 +268,13 @@ impl Player {
             return;
         };
 
-        let image = egui::ColorImage::from_rgba_unmultiplied(
-            [frame.width, frame.height],
-            &frame.rgba,
-        );
+        let image =
+            egui::ColorImage::from_rgba_unmultiplied([frame.width, frame.height], &frame.rgba);
         match &mut self.texture {
             // Reusing the texture avoids reallocating one per frame.
             Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
             None => {
-                self.texture = Some(ctx.load_texture(
-                    "player",
-                    image,
-                    egui::TextureOptions::LINEAR,
-                ))
+                self.texture = Some(ctx.load_texture("player", image, egui::TextureOptions::LINEAR))
             }
         }
         self.shown_at_secs = frame.timestamp;
@@ -376,20 +370,18 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
             // Nothing to do until asked, and blocking here is what keeps a
             // paused editor off the processor entirely.
             match requests.recv() {
-                Ok(Request::Seek(at)) => {
-                    match decoder.frame_at(at) {
-                        Ok(frame) => {
-                            if frames.send(to_message(frame)).is_err() {
-                                return;
-                            }
-                        }
-                        Err(e) => {
-                            if frames.send(Message::Failed(format!("{e:#}"))).is_err() {
-                                return;
-                            }
+                Ok(Request::Seek(at)) => match decoder.frame_at(at) {
+                    Ok(frame) => {
+                        if frames.send(to_message(frame)).is_err() {
+                            return;
                         }
                     }
-                }
+                    Err(e) => {
+                        if frames.send(Message::Failed(format!("{e:#}"))).is_err() {
+                            return;
+                        }
+                    }
+                },
                 Ok(Request::Play) => playing = true,
                 Ok(Request::Pause) => {}
                 Ok(Request::Close) | Err(_) => return,

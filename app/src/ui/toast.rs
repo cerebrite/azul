@@ -1,4 +1,4 @@
-﻿//! The on-screen notification shown when a clip is saved.
+//! The on-screen notification shown when a clip is saved.
 //!
 //! It lives in its own borderless, always-on-top, click-through window rather
 //! than inside the main one, because the main window is usually hidden when a
@@ -116,7 +116,6 @@ impl Toasts {
             },
         );
     }
-
 }
 
 fn draw(ui: &mut egui::Ui, notice: &Notice, opacity: f32) {
@@ -141,17 +140,19 @@ fn draw(ui: &mut egui::Ui, notice: &Notice, opacity: f32) {
     painter.rect_stroke(
         rect,
         egui::CornerRadius::same(10),
-        egui::Stroke::new(1.0, mix(egui::Color32::from_rgb(0x3A, 0x40, 0x4A), background)),
+        egui::Stroke::new(
+            1.0,
+            mix(egui::Color32::from_rgb(0x3A, 0x40, 0x4A), background),
+        ),
         egui::StrokeKind::Inside,
     );
 
     // A coloured spine, which is what makes the kind readable at a glance.
-    let spine = egui::Rect::from_min_size(rect.min + egui::vec2(0.0, 10.0), egui::vec2(4.0, rect.height() - 20.0));
-    painter.rect_filled(
-        spine,
-        egui::CornerRadius::same(2),
-        mix(accent, background),
+    let spine = egui::Rect::from_min_size(
+        rect.min + egui::vec2(0.0, 10.0),
+        egui::vec2(4.0, rect.height() - 20.0),
     );
+    painter.rect_filled(spine, egui::CornerRadius::same(2), mix(accent, background));
 
     let text_left = rect.min.x + 18.0;
 
@@ -172,17 +173,13 @@ fn draw(ui: &mut egui::Ui, notice: &Notice, opacity: f32) {
     );
 
     // A thin progress line showing how long is left.
-    let remaining = 1.0
-        - (notice.shown_at.elapsed().as_secs_f32() / HOLD.as_secs_f32()).clamp(0.0, 1.0);
+    let remaining =
+        1.0 - (notice.shown_at.elapsed().as_secs_f32() / HOLD.as_secs_f32()).clamp(0.0, 1.0);
     let track = egui::Rect::from_min_size(
         egui::pos2(text_left, rect.max.y - 16.0),
         egui::vec2((rect.width() - 36.0) * remaining, 3.0),
     );
-    painter.rect_filled(
-        track,
-        egui::CornerRadius::same(2),
-        mix(accent, background),
-    );
+    painter.rect_filled(track, egui::CornerRadius::same(2), mix(accent, background));
 }
 
 /// Top-right of the display, falling back to a sensible spot if the size of the
@@ -195,4 +192,3 @@ fn corner_position(ctx: &egui::Context) -> [f32; 2] {
     });
     [screen.x - WIDTH - MARGIN, MARGIN]
 }
-

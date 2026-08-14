@@ -72,7 +72,11 @@ impl EditorState {
             return;
         }
 
-        let duration = clip.details.as_ref().map(|d| d.duration_secs).unwrap_or(0.0);
+        let duration = clip
+            .details
+            .as_ref()
+            .map(|d| d.duration_secs)
+            .unwrap_or(0.0);
         let frames = clip.details.as_ref().map(|d| d.frames).unwrap_or(0);
 
         self.path = Some(clip.path.clone());
@@ -130,8 +134,11 @@ impl EditorState {
             return;
         }
         self.segments.push(Segment::new(start, end));
-        self.segments
-            .sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
+        self.segments.sort_by(|a, b| {
+            a.start
+                .partial_cmp(&b.start)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         self.selected = Some(self.segments.len().saturating_sub(1));
     }
 }
@@ -278,7 +285,10 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
     if let Some(start) = state.pending_start {
         let x = at(start);
         painter.line_segment(
-            [egui::pos2(x, rect.min.y + 2.0), egui::pos2(x, rect.max.y - 2.0)],
+            [
+                egui::pos2(x, rect.min.y + 2.0),
+                egui::pos2(x, rect.max.y - 2.0),
+            ],
             egui::Stroke::new(2.0, theme::WARN),
         );
         draw_handle(painter, egui::pos2(x, rect.min.y + 8.0), theme::WARN, true);
@@ -340,8 +350,12 @@ fn transport(ui: &mut egui::Ui, state: &mut EditorState) {
         if panel::transport_button(ui, panel::Symbol::Start, "Back to the start").clicked() {
             state.player.seek(0.0);
         }
-        if panel::transport_button(ui, panel::Symbol::PreviousFrame, "Previous frame (left arrow)")
-            .clicked()
+        if panel::transport_button(
+            ui,
+            panel::Symbol::PreviousFrame,
+            "Previous frame (left arrow)",
+        )
+        .clicked()
         {
             state.player.step(-1.0, state.fps);
         }
@@ -401,7 +415,11 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             ui,
             panel::Symbol::Keep,
             "Marks keep what is inside them",
-            if keep { theme::SEGMENT_KEEP_ON } else { theme::TEXT_SECONDARY },
+            if keep {
+                theme::SEGMENT_KEEP_ON
+            } else {
+                theme::TEXT_SECONDARY
+            },
         )
         .clicked()
         {
@@ -411,7 +429,11 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             ui,
             panel::Symbol::Cut,
             "Marks cut out what is inside them",
-            if keep { theme::TEXT_SECONDARY } else { theme::SEGMENT_REMOVE_ON },
+            if keep {
+                theme::TEXT_SECONDARY
+            } else {
+                theme::SEGMENT_REMOVE_ON
+            },
         )
         .clicked()
         {
@@ -558,7 +580,9 @@ fn keyboard_shortcuts(ui: &mut egui::Ui, state: &mut EditorState) {
             if (end - start).abs() >= 0.05 {
                 state.segments.push(Segment::new(start, end));
                 state.segments.sort_by(|a, b| {
-                    a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal)
+                    a.start
+                        .partial_cmp(&b.start)
+                        .unwrap_or(std::cmp::Ordering::Equal)
                 });
             }
         }

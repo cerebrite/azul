@@ -119,7 +119,9 @@ impl Recording {
 
     /// Finishes the recording and muxes the staging file into an MP4.
     pub fn finish(mut self) -> Result<ClipInfo> {
-        self.writer.flush().context("could not flush the recording")?;
+        self.writer
+            .flush()
+            .context("could not flush the recording")?;
         drop(self.writer);
 
         if self.video_packets == 0 {
@@ -143,11 +145,7 @@ impl Recording {
     }
 }
 
-fn write_header(
-    out: &mut impl Write,
-    video: &VideoInfo,
-    audio: &[AudioTrackInfo],
-) -> Result<()> {
+fn write_header(out: &mut impl Write, video: &VideoInfo, audio: &[AudioTrackInfo]) -> Result<()> {
     out.write_all(MAGIC)?;
     out.write_all(&[match video.codec {
         Codec::H264 => 0u8,
@@ -540,9 +538,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let output = dir.join("test.mp4");
 
-        let mut recording =
-            Recording::start(&output, video_info(), audio_info(), 0).unwrap();
-        recording.push_video(&[0, 0, 0, 1, 0x41], 0, 0, false).unwrap();
+        let mut recording = Recording::start(&output, video_info(), audio_info(), 0).unwrap();
+        recording
+            .push_video(&[0, 0, 0, 1, 0x41], 0, 0, false)
+            .unwrap();
         recording.push_audio(0, &[1, 2, 3], 1024).unwrap();
 
         assert_eq!(recording.video_packets, 0);

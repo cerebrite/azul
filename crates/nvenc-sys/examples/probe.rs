@@ -1,4 +1,4 @@
-﻿//! Smoke test: load the driver's NVENC API and report what the GPU can do.
+//! Smoke test: load the driver's NVENC API and report what the GPU can do.
 //!
 //! `cargo run -p rewind-nvenc-sys --example probe`
 
@@ -76,7 +76,10 @@ fn main() {
         ("max width", sys::_NV_ENC_CAPS::NV_ENC_CAPS_WIDTH_MAX),
         ("max height", sys::_NV_ENC_CAPS::NV_ENC_CAPS_HEIGHT_MAX),
         ("B-frames", sys::_NV_ENC_CAPS::NV_ENC_CAPS_NUM_MAX_BFRAMES),
-        ("lookahead", sys::_NV_ENC_CAPS::NV_ENC_CAPS_SUPPORT_LOOKAHEAD),
+        (
+            "lookahead",
+            sys::_NV_ENC_CAPS::NV_ENC_CAPS_SUPPORT_LOOKAHEAD,
+        ),
         (
             "encoder count",
             sys::_NV_ENC_CAPS::NV_ENC_CAPS_NUM_ENCODER_ENGINES,
@@ -166,4 +169,3 @@ unsafe fn create_d3d11_device() -> Option<*mut c_void> {
     std::mem::forget(lib);
     Some(device)
 }
-

@@ -62,7 +62,10 @@ pub struct AudioTrack {
 pub enum SampleData {
     Inline(Vec<u8>),
     /// A region of the staging file supplied to [`Mp4Builder::write_staged`].
-    Staged { offset: u64, len: u32 },
+    Staged {
+        offset: u64,
+        len: u32,
+    },
 }
 
 impl SampleData {
@@ -229,8 +232,11 @@ impl Mp4Builder {
         // sample tables have to record where each one ends up.
         let order = self.interleave_order();
 
-        let mut relative_offsets: Vec<Vec<u64>> =
-            self.tracks.iter().map(|t| vec![0; t.samples.len()]).collect();
+        let mut relative_offsets: Vec<Vec<u64>> = self
+            .tracks
+            .iter()
+            .map(|t| vec![0; t.samples.len()])
+            .collect();
         let mut mdat_size = 0u64;
         for &(track, sample) in &order {
             relative_offsets[track][sample] = mdat_size;
@@ -349,7 +355,14 @@ impl Mp4Builder {
             });
 
             for (index, track) in self.tracks.iter().enumerate() {
-                self.build_trak(w, index, track, &relative_offsets[index], base, MOVIE_TIMESCALE);
+                self.build_trak(
+                    w,
+                    index,
+                    track,
+                    &relative_offsets[index],
+                    base,
+                    MOVIE_TIMESCALE,
+                );
             }
         });
         w.into_inner()
@@ -685,11 +698,7 @@ fn build_hvcc(w: &mut Writer, sets: &ParameterSets) {
             // lengthSizeMinusOne 3.
             .u8((1 << 3) | 3);
 
-        let arrays: [(u8, &Vec<Vec<u8>>); 3] = [
-            (32, &sets.vps),
-            (33, &sets.sps),
-            (34, &sets.pps),
-        ];
+        let arrays: [(u8, &Vec<Vec<u8>>); 3] = [(32, &sets.vps), (33, &sets.sps), (34, &sets.pps)];
         let present: Vec<_> = arrays.iter().filter(|(_, v)| !v.is_empty()).collect();
         w.u8(present.len() as u8);
 
@@ -814,10 +823,7 @@ mod tests {
         let mut b = builder();
         let track = b.video_track();
         for i in 0..3u64 {
-            b.push_sample(
-                track,
-                Sample::inline(vec![i as u8; 8], i, 1, 0, i == 0),
-            );
+            b.push_sample(track, Sample::inline(vec![i as u8; 8], i, 1, 0, i == 0));
         }
 
         let mut out = Vec::new();
@@ -826,10 +832,16 @@ mod tests {
         let co64 = find_box(&out, b"co64").expect("co64");
         // Skip size, type, version/flags and the entry count.
         let first_offset = u64::from_be_bytes(out[co64 + 16..co64 + 24].try_into().unwrap());
-        assert_eq!(&out[first_offset as usize..first_offset as usize + 8], &[0u8; 8]);
+        assert_eq!(
+            &out[first_offset as usize..first_offset as usize + 8],
+            &[0u8; 8]
+        );
 
         let third_offset = u64::from_be_bytes(out[co64 + 32..co64 + 40].try_into().unwrap());
-        assert_eq!(&out[third_offset as usize..third_offset as usize + 8], &[2u8; 8]);
+        assert_eq!(
+            &out[third_offset as usize..third_offset as usize + 8],
+            &[2u8; 8]
+        );
     }
 
     #[test]
@@ -845,10 +857,7 @@ mod tests {
 
         // One video frame per second, one audio packet every half second.
         for i in 0..2u64 {
-            b.push_sample(
-                video,
-                Sample::inline(vec![0xAA; 4], i * 60, 60, 0, true),
-            );
+            b.push_sample(video, Sample::inline(vec![0xAA; 4], i * 60, 60, 0, true));
         }
         for i in 0..4u64 {
             b.push_sample(

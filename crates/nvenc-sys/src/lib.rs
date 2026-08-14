@@ -280,7 +280,8 @@ impl NvEnc {
     pub fn load() -> Result<Self, LoadError> {
         // SAFETY: the DLL name is fixed and its exported signatures are those
         // generated from the vendored header.
-        let lib = unsafe { NvEncLib::new("nvEncodeAPI64.dll") }.map_err(LoadError::MissingDriver)?;
+        let lib =
+            unsafe { NvEncLib::new("nvEncodeAPI64.dll") }.map_err(LoadError::MissingDriver)?;
 
         // Ask the driver what it implements and use the lower of that and the
         // header we built against. Sending a newer version than the driver

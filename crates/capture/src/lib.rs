@@ -6,6 +6,6 @@ pub mod d3d;
 pub mod targets;
 pub mod wgc;
 
-pub use d3d::D3dDevice;
 pub use convert::{Chroma, ColorMatrix, ColorRange, ColorSettings, Converter, Surface};
+pub use d3d::D3dDevice;
 pub use wgc::{is_supported, CaptureOptions, CaptureTarget, CapturedFrame, Capturer};

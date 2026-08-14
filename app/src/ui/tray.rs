@@ -42,7 +42,8 @@ impl Tray {
         let record = MenuItem::new("Start/stop recording", true, None);
         let quit = MenuItem::new("Quit", true, None);
 
-        menu.append(&show).context("could not build the tray menu")?;
+        menu.append(&show)
+            .context("could not build the tray menu")?;
         menu.append(&PredefinedMenuItem::separator())?;
         menu.append(&save)?;
         menu.append(&record)?;
@@ -135,45 +136,10 @@ fn spawn_forwarder(ctx: egui::Context, ids: MenuIds, sender: Sender<TrayCommand>
 /// Draws the icon rather than shipping an image file, so the executable stays a
 /// single self-contained binary.
 ///
-/// A rewind arrow: a filled circle with two left-pointing triangles cut out.
+/// The same shape the installer and the executable carry, from the same code,
+/// so they cannot drift apart. See [`crate::mark`].
 fn build_icon() -> Result<Icon> {
     const SIZE: u32 = 32;
-    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
-
-    let centre = (SIZE as f32 - 1.0) / 2.0;
-    let radius = centre - 1.0;
-
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let dx = x as f32 - centre;
-            let dy = y as f32 - centre;
-            let distance = (dx * dx + dy * dy).sqrt();
-            if distance > radius {
-                continue;
-            }
-
-            let in_triangle = |offset: f32| {
-                let tx = dx - offset;
-                // Widens towards the right, so the point is on the left.
-                tx > -7.0 && tx < 1.0 && dy.abs() <= (tx + 7.0) * 0.62
-            };
-            let marked = in_triangle(3.5) || in_triangle(-3.5);
-
-            let index = ((y * SIZE + x) * 4) as usize;
-            let (r, g, b) = if marked {
-                (0xF2, 0xF5, 0xF8)
-            } else {
-                (0x2E, 0x6C, 0xB8)
-            };
-            // Feather the outer pixel so the circle does not look ragged.
-            let alpha = ((radius - distance).clamp(0.0, 1.0) * 255.0) as u8;
-
-            rgba[index] = r;
-            rgba[index + 1] = g;
-            rgba[index + 2] = b;
-            rgba[index + 3] = alpha;
-        }
-    }
-
-    Icon::from_rgba(rgba, SIZE, SIZE).context("could not build the tray icon image")
+    Icon::from_rgba(crate::mark::draw(SIZE), SIZE, SIZE)
+        .context("could not build the tray icon image")
 }

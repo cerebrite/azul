@@ -79,7 +79,8 @@ impl Mp4Reader {
         while cursor < moov.content_end {
             let header = read_box_header(source, cursor)?;
             if &header.kind == b"trak" {
-                if let Some(track) = parse_track(source, header.content_start, header.content_end)? {
+                if let Some(track) = parse_track(source, header.content_start, header.content_end)?
+                {
                     tracks.push(track);
                 }
             }
@@ -329,11 +330,7 @@ fn parse_sample_description<R: Read + Seek>(
     }
 }
 
-fn read_first_box<R: Read + Seek>(
-    source: &mut R,
-    from: u64,
-    to: u64,
-) -> Result<Option<BoxHeader>> {
+fn read_first_box<R: Read + Seek>(source: &mut R, from: u64, to: u64) -> Result<Option<BoxHeader>> {
     if from + 8 > to {
         return Ok(None);
     }

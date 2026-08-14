@@ -321,7 +321,6 @@ impl HotkeyBinding {
     }
 }
 
-
 impl Config {
     /// Loads the config, writing a commented default file if none exists.
     pub fn load_or_create(path: &Path) -> Result<Self> {
@@ -512,7 +511,11 @@ mod tests {
         for quality in Quality::ALL {
             let mut config = Config::default();
             config.apply_quality(quality);
-            assert_eq!(config.quality(), Some(quality), "{quality:?} did not round trip");
+            assert_eq!(
+                config.quality(),
+                Some(quality),
+                "{quality:?} did not round trip"
+            );
         }
 
         let mut crystal = Config::default();

@@ -28,6 +28,11 @@ eframe = { version = "0.31", default-features = false, features = [
 egui = "0.31"
 tray-icon = "0.19"
 
+# Stamps the icon and version onto the executable itself, so it is recognisable
+# in Explorer and the task manager rather than showing the default blank.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
 [dependencies.windows]
 workspace = true
 features = [

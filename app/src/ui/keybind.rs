@@ -205,7 +205,12 @@ mod tests {
 
     #[test]
     fn known_keys_map_to_registrable_names() {
-        for key in [egui::Key::F9, egui::Key::A, egui::Key::Num5, egui::Key::Insert] {
+        for key in [
+            egui::Key::F9,
+            egui::Key::A,
+            egui::Key::Num5,
+            egui::Key::Insert,
+        ] {
             let name = key_name(key).expect("should have a name");
             assert!(
                 rewind_core::hotkey::key_from_name(&name).is_some(),

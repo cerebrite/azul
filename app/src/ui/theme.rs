@@ -1,11 +1,11 @@
-﻿//! Visual style.
+//! Visual style.
 //!
 //! egui's stock dark theme runs its text and its backgrounds close together,
 //! which reads as washed out. Everything here pushes the two apart: text is
 //! near-white, secondary text stays legible rather than fading into the panel,
 //! and the surfaces step in clear increments so controls look like controls.
 
-use eframe::egui::{self, Color32, FontFamily, FontId, CornerRadius, Stroke, TextStyle};
+use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle};
 
 /// Deepest surface, behind everything.
 const BACKDROP: Color32 = Color32::from_rgb(0x14, 0x16, 0x1A);
@@ -64,13 +64,25 @@ pub fn apply(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
 
     style.text_styles = [
-        (TextStyle::Heading, FontId::new(19.0, FontFamily::Proportional)),
+        (
+            TextStyle::Heading,
+            FontId::new(19.0, FontFamily::Proportional),
+        ),
         (TextStyle::Body, FontId::new(14.5, FontFamily::Proportional)),
-        (TextStyle::Button, FontId::new(14.5, FontFamily::Proportional)),
+        (
+            TextStyle::Button,
+            FontId::new(14.5, FontFamily::Proportional),
+        ),
         // Hints are only a little smaller than body text; shrinking them
         // further is what makes them unreadable.
-        (TextStyle::Small, FontId::new(12.5, FontFamily::Proportional)),
-        (TextStyle::Monospace, FontId::new(13.5, FontFamily::Monospace)),
+        (
+            TextStyle::Small,
+            FontId::new(12.5, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(13.5, FontFamily::Monospace),
+        ),
     ]
     .into();
 
@@ -95,7 +107,8 @@ pub fn apply(ctx: &egui::Context) {
 
     visuals.widgets.noninteractive.bg_fill = SURFACE;
     visuals.widgets.noninteractive.weak_bg_fill = SURFACE;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x2C, 0x31, 0x38));
+    visuals.widgets.noninteractive.bg_stroke =
+        Stroke::new(1.0, Color32::from_rgb(0x2C, 0x31, 0x38));
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_DIM);
     visuals.widgets.noninteractive.corner_radius = rounding;
 
@@ -131,11 +144,7 @@ pub fn apply(ctx: &egui::Context) {
 /// near-invisible default.
 pub fn hint(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.add_space(1.0);
-    ui.label(
-        egui::RichText::new(text)
-            .small()
-            .color(HINT),
-    );
+    ui.label(egui::RichText::new(text).small().color(HINT));
     ui.add_space(3.0);
 }
 
@@ -160,13 +169,6 @@ pub fn warning(ui: &mut egui::Ui, text: impl Into<String>) {
 /// A section heading with breathing room above it.
 pub fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(6.0);
-    ui.label(
-        egui::RichText::new(title)
-            .heading()
-            .color(TEXT)
-            .strong(),
-    );
+    ui.label(egui::RichText::new(title).heading().color(TEXT).strong());
     ui.add_space(4.0);
 }
-
-

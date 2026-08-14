@@ -3,9 +3,24 @@
 A replay buffer for Windows. It holds the last N seconds of your screen in
 memory, writes them to an MP4 when you press a key, and does nothing else.
 
-Measured on an RTX 3060 Ti at 1920×1080/60: **1.8% of one CPU core** headless,
-**4.1%** with the window open, ~140 MB resident, a steady 60.0 fps with no
-dropped frames.
+Measured at 1920×1080/60, over twelve seconds each, with the replay buffer
+running throughout:
+
+| | CPU | |
+| --- | --- | --- |
+| Capture, convert and encode, no window | 3.1% of one core | what the work itself costs |
+| Application, panel put away | 3.2% of one core | how it sits while you play |
+| Application, panel open | 3.8% of one core | |
+
+About 157 MB resident, 60.0 fps, no dropped frames.
+
+## Install
+
+Grab the installer from [Releases](../../releases). It puts `rewind` in the
+Start Menu, offers to start it with Windows, and uninstalls from Add/Remove
+Programs like anything else.
+
+You need an NVIDIA GPU. See [Requirements](#requirements).
 
 ## What it does
 
@@ -108,7 +123,7 @@ start or stop a recording.
 cargo test
 ```
 
-59 tests. The ones worth knowing about check things that are easy to get subtly
+82 tests. The ones worth knowing about check things that are easy to get subtly
 wrong and hard to notice later: the colour conversion against reference BT.709
 values, that the ring buffer always yields a decodable range, that MP4 chunk
 offsets point at the right bytes, and that a trimmed clip's samples are

@@ -5,19 +5,17 @@
 //! Windows.
 
 use anyhow::{bail, Context, Result};
-use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
 use windows::Win32::Media::MediaFoundation::{
-    IMFActivate, IMFMediaType, IMFSample, IMFTransform, MFCreateMediaType, MFCreateMemoryBuffer,
-    MFCreateSample,
-    MFMediaType_Audio, MFStartup, MFTEnumEx, MFAudioFormat_AAC, MFAudioFormat_PCM,
-    MFT_CATEGORY_AUDIO_ENCODER, MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT,
-    MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    IMFActivate, IMFMediaType, IMFSample, IMFTransform, MFAudioFormat_AAC, MFAudioFormat_PCM,
+    MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio, MFStartup,
+    MFTEnumEx, MFSTARTUP_LITE, MFT_CATEGORY_AUDIO_ENCODER, MFT_ENUM_FLAG_SORTANDFILTER,
+    MFT_ENUM_FLAG_SYNCMFT, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
     MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
     MFT_REGISTER_TYPE_INFO, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AAC_PAYLOAD_TYPE,
     MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT,
     MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-    MFSTARTUP_LITE,
 };
+use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
 
 /// One encoded AAC frame.
 #[derive(Debug, Clone)]
@@ -154,7 +152,8 @@ impl AacEncoder {
         unsafe {
             self.transform
                 .ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0)?;
-            self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)?;
+            self.transform
+                .ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)?;
         }
 
         self.drain_output()
@@ -333,8 +332,7 @@ fn create_encoder() -> Result<IMFTransform> {
 
     let activate = first.context("the encoder list held no usable entry")?;
     // SAFETY: `activate` is a live activation object.
-    unsafe { activate.ActivateObject::<IMFTransform>() }
-        .context("could not create the AAC encoder")
+    unsafe { activate.ActivateObject::<IMFTransform>() }.context("could not create the AAC encoder")
 }
 
 fn create_output_type(sample_rate: u32, channels: u16, bitrate: u32) -> Result<IMFMediaType> {
@@ -373,10 +371,7 @@ fn create_input_type(sample_rate: u32, channels: u16) -> Result<IMFMediaType> {
         media_type.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, sample_rate)?;
         media_type.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels as u32)?;
         media_type.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, block_align)?;
-        media_type.SetUINT32(
-            &MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
-            sample_rate * block_align,
-        )?;
+        media_type.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, sample_rate * block_align)?;
     }
 
     Ok(media_type)

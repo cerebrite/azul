@@ -141,14 +141,7 @@ fn hotkey_thread(
         let id = index as i32 + 1;
         // SAFETY: a null window handle registers the hotkey against this
         // thread's message queue, which is what the loop below reads.
-        let result = unsafe {
-            RegisterHotKey(
-                None,
-                id,
-                binding.modifiers.to_sys(),
-                binding.key,
-            )
-        };
+        let result = unsafe { RegisterHotKey(None, id, binding.modifiers.to_sys(), binding.key) };
         match result {
             Ok(()) => registered.push((id, *action)),
             Err(e) => log::warn!(
