@@ -1,4 +1,4 @@
-﻿//! NVENC encoding driven directly from D3D11 textures.
+//! NVENC encoding driven directly from D3D11 textures.
 //!
 //! The DirectX device type is used rather than the CUDA one, so captured
 //! textures go straight into the encoder with no CUDA runtime, no interop
@@ -82,7 +82,7 @@ impl Encoder {
         if input_textures.is_empty() {
             bail!("at least one input surface is required");
         }
-        if config.width % 2 != 0 || config.height % 2 != 0 {
+        if !config.width.is_multiple_of(2) || !config.height.is_multiple_of(2) {
             bail!(
                 "NV12 requires even dimensions, got {}x{}",
                 config.width,
@@ -145,7 +145,7 @@ impl Encoder {
 
         let mut flags = 0u32;
         if force_keyframe {
-            flags |= sys::_NV_ENC_PIC_FLAGS::NV_ENC_PIC_FLAG_FORCEIDR.0 as u32;
+            flags |= sys::_NV_ENC_PIC_FLAGS::NV_ENC_PIC_FLAG_FORCEIDR.0;
         }
 
         let mut pic = sys::NV_ENC_PIC_PARAMS {
@@ -155,7 +155,7 @@ impl Encoder {
             inputPitch: self.config.width,
             inputBuffer: input,
             outputBitstream: output,
-            bufferFmt: sys::_NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_NV12,
+            bufferFmt: self.buffer_format(),
             pictureStruct: sys::_NV_ENC_PIC_STRUCT::NV_ENC_PIC_STRUCT_FRAME,
             inputTimeStamp: pts as u64,
             encodePicFlags: flags,
@@ -189,7 +189,7 @@ impl Encoder {
     pub fn finish(&mut self) -> Result<Vec<Packet>> {
         let mut pic = sys::NV_ENC_PIC_PARAMS {
             version: self.nvenc.version.pic_params(),
-            encodePicFlags: sys::_NV_ENC_PIC_FLAGS::NV_ENC_PIC_FLAG_EOS.0 as u32,
+            encodePicFlags: sys::_NV_ENC_PIC_FLAGS::NV_ENC_PIC_FLAG_EOS.0,
             ..Default::default()
         };
 
@@ -319,6 +319,27 @@ impl Encoder {
         Ok(())
     }
 
+    /// The surface layout the encoder is fed.
+    fn buffer_format(&self) -> sys::_NV_ENC_BUFFER_FORMAT {
+        if self.config.full_chroma {
+            sys::_NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_AYUV
+        } else {
+            sys::_NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_NV12
+        }
+    }
+
+    /// Full chroma needs a profile that can express it. Leaving this at the
+    /// preset's default silently produces a subsampled stream no matter what
+    /// the input surface holds.
+    fn profile_guid(&self) -> sys::GUID {
+        match (self.config.codec, self.config.full_chroma) {
+            (Codec::H264, true) => sys::NV_ENC_H264_PROFILE_HIGH_444_GUID,
+            (Codec::H264, false) => sys::NV_ENC_H264_PROFILE_HIGH_GUID,
+            (Codec::Hevc, true) => sys::NV_ENC_HEVC_PROFILE_FREXT_GUID,
+            (Codec::Hevc, false) => sys::NV_ENC_HEVC_PROFILE_MAIN_GUID,
+        }
+    }
+
     fn initialize(&mut self) -> Result<()> {
         let mut encode_config = self.preset_config()?;
         self.apply_settings(&mut encode_config);
@@ -399,6 +420,11 @@ impl Encoder {
     fn apply_settings(&self, config: &mut sys::NV_ENC_CONFIG) {
         let c = &self.config;
 
+        // The profile has to be stated explicitly: the preset's default cannot
+        // express full chroma, so leaving it alone silently produces a
+        // subsampled stream whatever the input surface holds.
+        config.profileGUID = self.profile_guid();
+
         config.gopLength = c.gop_length;
         // frameIntervalP is the distance between P-frames: 1 means no B-frames,
         // and N+1 means N consecutive B-frames.
@@ -460,6 +486,9 @@ impl Encoder {
                 // session, so nothing else in the union is live.
                 let h264 = unsafe { &mut config.encodeCodecConfig.h264Config };
                 h264.idrPeriod = c.gop_length;
+                // 3 selects 4:4:4; 1 is the subsampled default. The profile has
+                // to agree, because only High 4:4:4 Predictive can carry it.
+                h264.chromaFormatIDC = if c.full_chroma { 3 } else { 1 };
                 // Every keyframe carries its own parameter sets, which is what
                 // lets the replay buffer be cut at any IDR and still decode.
                 h264.set_repeatSPSPPS(1);
@@ -477,6 +506,7 @@ impl Encoder {
                 // SAFETY: as above, the codec selects which union member is live.
                 let hevc = unsafe { &mut config.encodeCodecConfig.hevcConfig };
                 hevc.idrPeriod = c.gop_length;
+                hevc.set_chromaFormatIDC(if c.full_chroma { 3 } else { 1 });
                 hevc.set_repeatSPSPPS(1);
 
                 let vui = &mut hevc.hevcVUIParameters;
@@ -503,8 +533,8 @@ impl Encoder {
                 height: self.config.height,
                 pitch: 0,
                 subResourceIndex: 0,
-                resourceToRegister: texture.as_raw() as *mut c_void,
-                bufferFormat: sys::_NV_ENC_BUFFER_FORMAT::NV_ENC_BUFFER_FORMAT_NV12,
+                resourceToRegister: texture.as_raw(),
+                bufferFormat: self.buffer_format(),
                 bufferUsage: sys::_NV_ENC_BUFFER_USAGE::NV_ENC_INPUT_IMAGE,
                 ..Default::default()
             };
@@ -636,7 +666,7 @@ fn open_session(nvenc: &sys::NvEnc, device: &ID3D11Device) -> Result<sys::Encode
     let mut params = sys::NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS {
         version: nvenc.version.open_session_params(),
         deviceType: sys::_NV_ENC_DEVICE_TYPE::NV_ENC_DEVICE_TYPE_DIRECTX,
-        device: device.as_raw() as *mut c_void,
+        device: device.as_raw(),
         apiVersion: nvenc.version.encoded(),
         ..Default::default()
     };
@@ -655,7 +685,7 @@ fn open_session(nvenc: &sys::NvEnc, device: &ID3D11Device) -> Result<sys::Encode
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rewind_capture::{ColorSettings, D3dDevice, Nv12Converter};
+    use rewind_capture::{Chroma, ColorSettings, Converter, D3dDevice};
     use windows::Win32::Graphics::Direct3D11::{
         D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
         D3D11_USAGE_IMMUTABLE,
@@ -687,11 +717,16 @@ mod tests {
     /// bytes produced.
     fn encode_noise(config: EncoderConfig) -> usize {
         let device = D3dDevice::new().expect("D3D11 device");
-        let mut converter = Nv12Converter::new(
+        let mut converter = Converter::new(
             &device,
             WIDTH,
             HEIGHT,
             ColorSettings::default(),
+            if config.full_chroma {
+                Chroma::Yuv444
+            } else {
+                Chroma::Yuv420
+            },
             config.required_input_surfaces(),
         )
         .expect("converter");
@@ -770,6 +805,85 @@ mod tests {
         assert!(
             fine > coarse * 2,
             "quantiser had little effect: qp 32 gave {coarse} bytes, qp 12 gave {fine}"
+        );
+    }
+
+    /// Reads `profile_idc` out of the SPS in an Annex B sequence header.
+    ///
+    /// The profile is the byte straight after the NAL header, which is itself
+    /// the byte after the start code.
+    fn sps_profile(header: &[u8]) -> u8 {
+        let at = header
+            .windows(5)
+            .position(|w| w[0] == 0 && w[1] == 0 && w[2] == 0 && w[3] == 1 && (w[4] & 0x1f) == 7)
+            .expect("no SPS in the sequence header");
+        header[at + 5]
+    }
+
+    /// Full chroma has to reach the bitstream, not just the input surface.
+    ///
+    /// Getting this wrong is silent: the encoder happily accepts a 4:4:4
+    /// surface, subsamples it, and writes a file that looks identical to the
+    /// 4:2:0 one. The only proof is the stream itself, so this checks the
+    /// profile written into the SPS. Profile 244 is High 4:4:4 Predictive; 100
+    /// is plain High, which cannot carry it.
+    #[test]
+    fn full_chroma_reaches_the_bitstream() {
+        let mut config = config_with(20, Preset::P5, Tuning::HighQuality);
+        config.full_chroma = true;
+
+        let device = D3dDevice::new().expect("D3D11 device");
+        let converter = Converter::new(
+            &device,
+            WIDTH,
+            HEIGHT,
+            ColorSettings::default(),
+            Chroma::Yuv444,
+            config.required_input_surfaces(),
+        )
+        .expect("4:4:4 converter");
+
+        let textures: Vec<_> = converter
+            .surfaces()
+            .iter()
+            .map(|s| s.texture.clone())
+            .collect();
+        let encoder = Encoder::new(&device.device, config, &textures).expect("4:4:4 encoder");
+
+        let profile_idc = sps_profile(encoder.sequence_header());
+
+        assert_eq!(
+            profile_idc, 244,
+            "stream says profile {profile_idc}, so it is not 4:4:4"
+        );
+    }
+
+    /// And the subsampled path must stay on a profile everything can play.
+    #[test]
+    fn subsampled_output_stays_on_the_high_profile() {
+        let config = config_with(20, Preset::P5, Tuning::HighQuality);
+
+        let device = D3dDevice::new().expect("D3D11 device");
+        let converter = Converter::new(
+            &device,
+            WIDTH,
+            HEIGHT,
+            ColorSettings::default(),
+            Chroma::Yuv420,
+            config.required_input_surfaces(),
+        )
+        .expect("converter");
+        let textures: Vec<_> = converter
+            .surfaces()
+            .iter()
+            .map(|s| s.texture.clone())
+            .collect();
+        let encoder = Encoder::new(&device.device, config, &textures).expect("encoder");
+
+        assert_eq!(
+            sps_profile(encoder.sequence_header()),
+            100,
+            "expected the High profile"
         );
     }
 

@@ -17,6 +17,22 @@ impl ParameterSets {
     pub fn is_complete(&self) -> bool {
         !self.sps.is_empty() && !self.pps.is_empty()
     }
+
+    /// Whether this is H.264 that stores colour at full resolution.
+    ///
+    /// Worth being able to ask, because such a stream is a dead end on
+    /// Windows: neither NVDEC nor the system decoder implements the profile,
+    /// so anything relying on them cannot show the picture. Recognising it
+    /// from the file is the only way to say so before trying and failing.
+    ///
+    /// The profile sits one byte past the NAL header, and 244 and 44 are the
+    /// two 4:4:4 profiles H.264 defines.
+    pub fn is_full_chroma_avc(&self) -> bool {
+        self.sps
+            .first()
+            .and_then(|sps| sps.get(1))
+            .is_some_and(|profile| matches!(profile, 244 | 44))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

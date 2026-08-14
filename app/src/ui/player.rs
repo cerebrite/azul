@@ -245,8 +245,10 @@ mod tests {
 
     #[test]
     fn seeking_is_clamped_to_the_clip() {
-        let mut player = Player::default();
-        player.duration = 10.0;
+        let mut player = Player {
+            duration: 10.0,
+            ..Default::default()
+        };
         player.seek(-5.0);
         assert_eq!(player.position(), 0.0);
         player.seek(99.0);

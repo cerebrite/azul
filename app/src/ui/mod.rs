@@ -98,6 +98,9 @@ pub struct RewindApp {
     pending_since: Instant,
     /// Set by the global hotkey, acted on once a context is available.
     open_requested: bool,
+    /// Set by the overlay hotkey, which opens or closes depending on the
+    /// current state.
+    toggle_requested: bool,
     /// This process's own window, looked up once it exists.
     hwnd: Option<windows::Win32::Foundation::HWND>,
     /// Set once the style has been installed, which cannot happen before the
@@ -156,6 +159,7 @@ impl RewindApp {
             pending_clip_secs: None,
             pending_since: Instant::now(),
             open_requested: false,
+            toggle_requested: false,
             hwnd: None,
             themed: false,
             status_message: status.map(|s| (s, true)),
@@ -186,7 +190,10 @@ impl RewindApp {
                             recorder.toggle_recording();
                         }
                     }
-                    Action::OpenWindow => self.open_requested = true,
+                    // The key that opens the overlay closes it again, which is
+                    // what every overlay does and what a hand already on the
+                    // key expects.
+                    Action::OpenWindow => self.toggle_requested = true,
                 }
             }
         }
@@ -354,6 +361,17 @@ impl eframe::App for RewindApp {
 
         if std::mem::take(&mut self.open_requested) {
             self.show_window(ctx);
+        }
+
+        if std::mem::take(&mut self.toggle_requested) {
+            // Out and settled means the key should put it away; anything else
+            // means bring it out. Comparing against the settled position rather
+            // than a flag stops a rapid double press leaving it half slid.
+            if self.overlay_shown && self.slide > 0.5 {
+                self.dismiss();
+            } else {
+                self.show_window(ctx);
+            }
         }
 
         // Closing parks the window rather than quitting: a replay buffer is

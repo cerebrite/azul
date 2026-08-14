@@ -4,14 +4,17 @@
 //! decoder: it handles seeking and hardware decode for us, and a preview only
 //! needs one frame at a time, so the extra control would buy nothing.
 
+use std::fs::File;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use windows::core::PCWSTR;
+use rewind_mux::demux::TrackKind;
+use rewind_mux::{Mp4Reader, VideoCodec};
+use windows::core::{Interface, PCWSTR};
 use windows::Win32::Media::MediaFoundation::{
-    IMFAttributes, IMFMediaType, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
+    IMF2DBuffer, IMFAttributes, IMFMediaType, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
     MFCreateSourceReaderFromURL, MFMediaType_Video, MFStartup, MFVideoFormat_RGB32,
-    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
     MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
     MF_SOURCE_READER_FIRST_VIDEO_STREAM, MFSTARTUP_LITE,
 };
@@ -33,10 +36,47 @@ pub struct FrameDecoder {
     reader: IMFSourceReader,
     width: u32,
     height: u32,
+    /// True when the decoder hands back rows bottom-up.
+    ///
+    /// Uncompressed RGB in Media Foundation is traditionally stored upside down,
+    /// but not always: it depends on which transform ends up in the pipeline.
+    /// The media type says which through the sign of its stride, and guessing
+    /// instead of asking is what puts the picture on its head.
+    bottom_up: bool,
+}
+
+/// Whether the file at `path` stores colour at full resolution.
+///
+/// Returns `None` when the question cannot be answered, which covers anything
+/// that is not a readable MP4. A file we cannot parse is not a file we can
+/// claim is 4:4:4, so callers should treat that as "no" and let the decoder
+/// speak for itself.
+fn is_full_chroma(path: &Path) -> Option<bool> {
+    let mut file = File::open(path).ok()?;
+    let reader = Mp4Reader::open(&mut file).ok()?;
+    match &reader.video_track()?.kind {
+        TrackKind::Video {
+            codec: VideoCodec::Avc,
+            parameter_sets,
+            ..
+        } => Some(parameter_sets.is_full_chroma_avc()),
+        _ => Some(false),
+    }
 }
 
 impl FrameDecoder {
     pub fn open(path: &Path) -> Result<Self> {
+        // Checked before anything else, because Media Foundation's own failure
+        // for such a file is a bare E_FAIL several calls later, which tells
+        // nobody anything. The file itself says plainly what the trouble is.
+        if is_full_chroma(path).unwrap_or(false) {
+            bail!(
+                "this clip was recorded with full colour resolution (4:4:4), which Windows \
+                 cannot decode, so it cannot be played or trimmed here. It plays in VLC or mpv. \
+                 Turn off full colour resolution in settings to record clips this app can open."
+            );
+        }
+
         crate::preview::init_media_foundation()?;
 
         let wide: Vec<u16> = path
@@ -99,15 +139,31 @@ impl FrameDecoder {
             bail!("the preview format reported a zero frame size");
         }
 
+        // A negative stride means each row sits above the one before it in
+        // memory, so the buffer has to be read bottom to top. When the
+        // attribute is absent, uncompressed RGB defaults to bottom-up.
+        // SAFETY: the attribute is read as a 32-bit value, which is how a
+        // stride is stored; it is simply absent on some types.
+        let bottom_up = match unsafe { current.GetUINT32(&MF_MT_DEFAULT_STRIDE) } {
+            Ok(stride) => (stride as i32) < 0,
+            Err(_) => true,
+        };
+
         Ok(Self {
             reader,
             width,
             height,
+            bottom_up,
         })
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// Whether this file's frames arrive bottom-up.
+    pub fn is_bottom_up(&self) -> bool {
+        self.bottom_up
     }
 
     /// Decodes the next frame in sequence.
@@ -117,6 +173,9 @@ impl FrameDecoder {
     /// far more work than simply continuing.
     ///
     /// Returns `None` at the end of the clip.
+    // Named `next` deliberately: it reads correctly at every call site, and
+    // this cannot be an actual iterator because decoding a frame can fail.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Result<Option<PreviewFrame>> {
         self.read_next()
     }
@@ -195,13 +254,32 @@ impl FrameDecoder {
         // SAFETY: the sample is live; the buffer stays valid until Unlock.
         let rgba = unsafe {
             let buffer = sample.ConvertToContiguousBuffer()?;
-            let mut data = std::ptr::null_mut();
-            let mut length = 0u32;
-            buffer.Lock(&mut data, None, Some(&mut length))?;
-            let bytes = std::slice::from_raw_parts(data, length as usize);
-            let converted = bgra_to_rgba(bytes, self.width, self.height);
-            buffer.Unlock()?;
-            converted
+
+            // The two-dimensional view reports the real signed pitch, which is
+            // the only trustworthy answer about orientation. The media type's
+            // stride attribute can disagree with what the decoder actually
+            // produces, and following that is what put the picture upside down.
+            match buffer.cast::<IMF2DBuffer>() {
+                Ok(flat) => {
+                    let mut scanline0 = std::ptr::null_mut();
+                    let mut pitch = 0i32;
+                    flat.Lock2D(&mut scanline0, &mut pitch)?;
+                    let converted = rows_to_rgba(scanline0, pitch, self.width, self.height);
+                    flat.Unlock2D()?;
+                    converted
+                }
+                Err(_) => {
+                    // Older buffers only offer the flat view, where the media
+                    // type is all there is to go on.
+                    let mut data = std::ptr::null_mut();
+                    let mut length = 0u32;
+                    buffer.Lock(&mut data, None, Some(&mut length))?;
+                    let bytes = std::slice::from_raw_parts(data, length as usize);
+                    let converted = bgra_to_rgba(bytes, self.width, self.height, self.bottom_up);
+                    buffer.Unlock()?;
+                    converted
+                }
+            }
         };
 
         Ok(Some(PreviewFrame {
@@ -213,29 +291,69 @@ impl FrameDecoder {
     }
 }
 
-/// RGB32 from Media Foundation is BGRA in memory, and the rows arrive
-/// bottom-up. Both are fixed here so the caller gets something it can upload
-/// directly.
-fn bgra_to_rgba(source: &[u8], width: u32, height: u32) -> Vec<u8> {
+/// Reads rows using the buffer's own signed pitch, which always yields a
+/// top-down image.
+///
+/// `scanline0` points at the first row of the picture whichever way the buffer
+/// is stored; a negative pitch simply means the next row lies earlier in
+/// memory. Walking by the signed pitch therefore needs no orientation flag and
+/// cannot be got the wrong way round.
+///
+/// # Safety
+/// `scanline0` must point at `height` rows of `width` BGRA pixels, spaced
+/// `pitch` bytes apart.
+unsafe fn rows_to_rgba(scanline0: *const u8, pitch: i32, width: u32, height: u32) -> Vec<u8> {
+    let width = width as usize;
+    let height = height as usize;
+    let out_stride = width * 4;
+    let mut out = vec![0u8; out_stride * height];
+
+    for row in 0..height {
+        // SAFETY: the caller guarantees `height` rows exist at this spacing.
+        let src_row = unsafe {
+            std::slice::from_raw_parts(
+                scanline0.offset(row as isize * pitch as isize),
+                out_stride,
+            )
+        };
+        let dst_row = &mut out[row * out_stride..(row + 1) * out_stride];
+        for (dst, src) in dst_row.chunks_exact_mut(4).zip(src_row.chunks_exact(4)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = 255;
+        }
+    }
+
+    out
+}
+
+/// RGB32 from Media Foundation is BGRA in memory, and may be stored bottom-up.
+/// Both are fixed here so the caller gets something it can upload directly.
+fn bgra_to_rgba(source: &[u8], width: u32, height: u32, bottom_up: bool) -> Vec<u8> {
     let width = width as usize;
     let height = height as usize;
     let stride = width * 4;
     let mut out = vec![0u8; stride * height];
 
     for row in 0..height {
-        let flipped = height - 1 - row;
-        let from = flipped * stride;
+        let source_row = if bottom_up { height - 1 - row } else { row };
+        let from = source_row * stride;
         let to = row * stride;
         if from + stride > source.len() {
             continue;
         }
-        for x in 0..width {
-            let s = from + x * 4;
-            let d = to + x * 4;
-            out[d] = source[s + 2];
-            out[d + 1] = source[s + 1];
-            out[d + 2] = source[s];
-            out[d + 3] = 255;
+
+        // Swapping the red and blue channels of four bytes at a time, rather
+        // than indexing per component, keeps the bounds checks out of the inner
+        // loop; this runs for every pixel of every previewed frame.
+        let src_row = &source[from..from + stride];
+        let dst_row = &mut out[to..to + stride];
+        for (dst, src) in dst_row.chunks_exact_mut(4).zip(src_row.chunks_exact(4)) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = 255;
         }
     }
 
@@ -273,19 +391,29 @@ impl EncodeWideNul for std::ffi::OsStr {
 mod tests {
     use super::*;
 
-    /// The converter must flip rows and swap channels, or the preview appears
-    /// upside down with red and blue exchanged.
-    #[test]
-    fn bgra_becomes_rgba_the_right_way_up() {
-        // Two rows of one pixel: the first row is blue, the second is red.
-        let source = vec![
-            255, 0, 0, 255, // row 0: BGRA blue
-            0, 0, 255, 255, // row 1: BGRA red
-        ];
-        let out = bgra_to_rgba(&source, 1, 2);
+    /// Two rows of one pixel: the first row is blue, the second is red.
+    const TWO_ROWS: [u8; 8] = [
+        255, 0, 0, 255, // row 0: BGRA blue
+        0, 0, 255, 255, // row 1: BGRA red
+    ];
 
-        // Bottom-up means source row 1 becomes output row 0.
+    /// A bottom-up buffer has to be turned over, and the channels swapped.
+    #[test]
+    fn a_bottom_up_buffer_is_turned_over() {
+        let out = bgra_to_rgba(&TWO_ROWS, 1, 2, true);
+
+        // Source row 1 becomes output row 0.
         assert_eq!(&out[0..4], &[255, 0, 0, 255], "top row should be red");
         assert_eq!(&out[4..8], &[0, 0, 255, 255], "bottom row should be blue");
+    }
+
+    /// A top-down buffer must be left alone. Flipping it regardless is what put
+    /// the picture upside down.
+    #[test]
+    fn a_top_down_buffer_keeps_its_order() {
+        let out = bgra_to_rgba(&TWO_ROWS, 1, 2, false);
+
+        assert_eq!(&out[0..4], &[0, 0, 255, 255], "top row should be blue");
+        assert_eq!(&out[4..8], &[255, 0, 0, 255], "bottom row should be red");
     }
 }

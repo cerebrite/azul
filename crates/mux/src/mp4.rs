@@ -745,8 +745,8 @@ fn write_descriptor_length(w: &mut Writer, mut length: usize) {
         bytes[i] = (length & 0x7F) as u8;
         length >>= 7;
     }
-    for i in 0..3 {
-        w.u8(bytes[i] | 0x80);
+    for byte in &bytes[..3] {
+        w.u8(byte | 0x80);
     }
     w.u8(bytes[3]);
 }

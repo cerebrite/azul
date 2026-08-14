@@ -302,7 +302,11 @@ fn estimated_buffer_mb(config: &Config) -> f64 {
             } else {
                 1.0
             };
-            base * pixels * (config.video.fps as f64 / 60.0)
+            // Full chroma carries four times the colour samples, which lands
+            // near double the bitrate in practice rather than the four times
+            // the sample count suggests, since colour compresses well.
+            let chroma = if config.video.full_chroma { 2.0 } else { 1.0 };
+            base * pixels * (config.video.fps as f64 / 60.0) * chroma
         }
         RateControl::Vbr {
             average_bitrate, ..
@@ -672,6 +676,28 @@ fn colour_section(ui: &mut egui::Ui, config: &mut Config) -> bool {
         "BT.709 limited is what virtually every player expects. The conversion happens here and \
          is written into the file, so colours match what was on screen.",
     );
+
+    ui.add_space(6.0);
+    changed |= ui
+        .checkbox(
+            &mut config.video.full_chroma,
+            "Full colour resolution (4:4:4)",
+        )
+        .changed();
+    theme::hint(
+        ui,
+        "Normally colour is stored at a quarter resolution, which is what makes text and hard \
+         colour edges look soft however high the quality is set. This keeps all of it, at a much \
+         higher bitrate.",
+    );
+    if config.video.full_chroma {
+        theme::warning(
+            ui,
+            "Windows cannot decode 4:4:4 video. Clips recorded this way will not play, scrub or \
+             trim inside this application, and most editors will reject them. VLC and mpv play \
+             them. Leave this off unless you specifically need it.",
+        );
+    }
 
     changed
 }

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::hotkey::{key_from_name, Binding, Modifiers};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub capture: CaptureConfig,
@@ -107,6 +107,12 @@ pub struct VideoConfig {
     pub aq_strength: u32,
     pub color_matrix: ColorMatrixSetting,
     pub color_range: ColorRangeSetting,
+    /// Keep colour at full resolution rather than subsampling it.
+    ///
+    /// This is the real ceiling on sharpness. Everything else only decides how
+    /// much of the remaining detail survives; this decides how much detail
+    /// reaches the encoder at all.
+    pub full_chroma: bool,
 }
 
 impl Default for VideoConfig {
@@ -126,6 +132,7 @@ impl Default for VideoConfig {
             aq_strength: 0,
             color_matrix: ColorMatrixSetting::Bt709,
             color_range: ColorRangeSetting::Limited,
+            full_chroma: false,
         }
     }
 }
@@ -165,8 +172,8 @@ impl Quality {
             Quality::Balanced => "Good for most gameplay, around 15-25 Mb/s at 1080p60.",
             Quality::High => "Very close to the source. Around 35-50 Mb/s at 1080p60.",
             Quality::CrystalClear => {
-                "Effectively indistinguishable from what was on screen. 80 Mb/s and up at \
-                 1080p60, so clips are large."
+                "As close to the source as this codec gets while staying playable everywhere. \
+                 Very large files."
             }
         }
     }
@@ -314,18 +321,6 @@ impl HotkeyBinding {
     }
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            capture: CaptureConfig::default(),
-            video: VideoConfig::default(),
-            audio: AudioConfig::default(),
-            buffer: BufferConfig::default(),
-            output: OutputConfig::default(),
-            hotkeys: HotkeyConfig::default(),
-        }
-    }
-}
 
 impl Config {
     /// Loads the config, writing a commented default file if none exists.
@@ -389,6 +384,7 @@ impl Config {
                 full_range: self.video.color_range == ColorRangeSetting::Full,
                 bt709: self.video.color_matrix == ColorMatrixSetting::Bt709,
             },
+            full_chroma: self.video.full_chroma,
         }
     }
 
@@ -415,16 +411,24 @@ impl Config {
     /// still throws away detail, because that tuning exists to bound latency
     /// rather than to look good.
     pub fn apply_quality(&mut self, quality: Quality) {
-        let (qp, preset, tuning) = match quality {
-            Quality::Smaller => (25, Preset::P4, Tuning::LowLatency),
-            Quality::Balanced => (21, Preset::P5, Tuning::LowLatency),
-            Quality::High => (16, Preset::P6, Tuning::HighQuality),
-            Quality::CrystalClear => (12, Preset::P7, Tuning::HighQuality),
+        let (qp, preset, tuning, full_chroma) = match quality {
+            Quality::Smaller => (25, Preset::P4, Tuning::LowLatency, false),
+            Quality::Balanced => (21, Preset::P5, Tuning::LowLatency, false),
+            Quality::High => (16, Preset::P6, Tuning::HighQuality, false),
+            // Deliberately not full chroma, despite that being the one thing
+            // that would sharpen text further. Windows cannot decode 4:4:4
+            // H.264 at all: neither NVDEC nor the system decoder supports the
+            // profile, so such a clip cannot be played, scrubbed or trimmed in
+            // this application, and most editors reject it too. It stays an
+            // explicit opt-in rather than something a quality preset turns on
+            // behind your back.
+            Quality::CrystalClear => (10, Preset::P7, Tuning::HighQuality, false),
         };
 
         self.video.rate_control = RateControl::ConstantQuality { qp };
         self.video.preset = preset;
         self.video.tuning = tuning;
+        self.video.full_chroma = full_chroma;
         self.video.adaptive_quantization = true;
     }
 
@@ -450,6 +454,7 @@ impl Config {
                 RateControl::ConstantQuality { qp: probe_qp } if probe_qp == qp
             ) && probe.video.preset == self.video.preset
                 && probe.video.tuning == self.video.tuning
+                && probe.video.full_chroma == self.video.full_chroma
         })
     }
 }

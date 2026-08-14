@@ -16,6 +16,7 @@ fn main() -> Result<()> {
     let mut decoder = FrameDecoder::open(&path)?;
     let (width, height) = decoder.dimensions();
     println!("preview size: {width}x{height}");
+    println!("buffer orientation: {}", if decoder.is_bottom_up() { "bottom-up (needs flipping)" } else { "top-down (must not be flipped)" });
 
     for requested in [0.0, 1.5, 3.0, 6.0] {
         match decoder.frame_at(requested) {

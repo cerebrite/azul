@@ -15,6 +15,9 @@ mod bindings {
         unnecessary_transmutes,
         dead_code
     )]
+    // Generated code is not ours to tidy, and left unmuted its lints bury
+    // every real one in the workspace under a thousand of their own.
+    #![allow(clippy::all)]
     include!(concat!(env!("OUT_DIR"), "/nvenc_bindings.rs"));
 }
 
@@ -181,6 +184,20 @@ pub const NV_ENC_H264_PROFILE_HIGH_GUID: GUID = guid(
     0x4b89,
     [0xaf, 0x2a, 0xd5, 0x37, 0xc9, 0x2b, 0xe3, 0x10],
 );
+/// High 4:4:4 Predictive. The only H.264 profile that can carry full chroma.
+pub const NV_ENC_H264_PROFILE_HIGH_444_GUID: GUID = guid(
+    0x7ac663cb,
+    0xa598,
+    0x4960,
+    [0xb8, 0x44, 0x33, 0x9b, 0x26, 0x1a, 0x7d, 0x52],
+);
+/// HEVC Format Range Extensions, which is where its 4:4:4 support lives.
+pub const NV_ENC_HEVC_PROFILE_FREXT_GUID: GUID = guid(
+    0x51ec32b5,
+    0x1b4c,
+    0x453c,
+    [0x9c, 0xbd, 0xb6, 0x16, 0xbd, 0x62, 0x13, 0x41],
+);
 pub const NV_ENC_HEVC_PROFILE_MAIN_GUID: GUID = guid(
     0xb514c39a,
     0xb55b,
@@ -294,7 +311,7 @@ impl NvEnc {
         // SAFETY: `api.version` is set as the API requires before the call.
         let status = unsafe { lib.NvEncodeAPICreateInstance(&mut api) };
         if status != _NVENCSTATUS::NV_ENC_SUCCESS {
-            return Err(LoadError::CreateInstance(status.0 as u32));
+            return Err(LoadError::CreateInstance(status.0));
         }
 
         Ok(Self {

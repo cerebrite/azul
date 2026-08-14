@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
-use rewind_capture::{targets, CaptureOptions, Capturer, ColorSettings, D3dDevice, Nv12Converter};
+use rewind_capture::{
+    targets, CaptureOptions, Capturer, Chroma, ColorSettings, Converter, D3dDevice,
+};
 use rewind_nvenc::{Encoder, EncoderConfig};
 
 fn main() -> Result<()> {
@@ -35,11 +37,12 @@ fn main() -> Result<()> {
     };
 
     let color = ColorSettings::default();
-    let mut converter = Nv12Converter::new(
+    let mut converter = Converter::new(
         &device,
         config.width,
         config.height,
         color,
+        Chroma::Yuv420,
         config.required_input_surfaces(),
     )?;
 

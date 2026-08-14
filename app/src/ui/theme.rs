@@ -53,6 +53,8 @@ pub const WARN: Color32 = Color32::from_rgb(0xE0, 0xB0, 0x50);
 pub const BAD: Color32 = Color32::from_rgb(0xE8, 0x6B, 0x6B);
 /// Used for the explanatory line under a setting.
 pub const HINT: Color32 = TEXT_DIM;
+/// Sits behind [`WARN`] text so a caution reads as a panel, not a stray line.
+pub const WARN_BACKDROP: Color32 = Color32::from_rgb(0x2E, 0x26, 0x14);
 
 pub fn apply(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
@@ -130,6 +132,24 @@ pub fn hint(ui: &mut egui::Ui, text: impl Into<String>) {
             .small()
             .color(HINT),
     );
+    ui.add_space(3.0);
+}
+
+/// A hint that carries a real consequence, so it reads as a caution rather
+/// than as more explanatory text.
+///
+/// Separate from [`hint`] purely because the eye needs to catch it. A setting
+/// that quietly breaks playback deserves more than grey small print.
+pub fn warning(ui: &mut egui::Ui, text: impl Into<String>) {
+    ui.add_space(2.0);
+    egui::Frame::new()
+        .fill(WARN_BACKDROP)
+        .stroke(Stroke::new(1.0, WARN))
+        .corner_radius(egui::CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(text).small().color(WARN));
+        });
     ui.add_space(3.0);
 }
 

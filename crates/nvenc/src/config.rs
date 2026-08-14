@@ -168,6 +168,13 @@ pub struct EncoderConfig {
     /// 1-15, or 0 to let the encoder choose.
     pub aq_strength: u32,
     pub video_signal: VideoSignal,
+    /// Whether colour is stored at full resolution.
+    ///
+    /// This is the ceiling on how sharp a clip can look. 4:2:0 throws away
+    /// three quarters of the colour information before the encoder ever sees
+    /// it, which no quantiser setting can recover, and it is what makes text
+    /// and hard colour edges look soft.
+    pub full_chroma: bool,
 }
 
 impl Default for EncoderConfig {
@@ -193,6 +200,9 @@ impl Default for EncoderConfig {
                 full_range: false,
                 bt709: true,
             },
+            // Off by default: it multiplies the bitrate and some players and
+            // editors refuse 4:4:4 H.264 outright.
+            full_chroma: false,
         }
     }
 }

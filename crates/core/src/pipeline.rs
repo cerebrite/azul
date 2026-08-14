@@ -12,7 +12,9 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{bail, Context, Result};
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
 use rewind_audio::{now_100ns, AudioTrack};
-use rewind_capture::{targets, CaptureOptions, CaptureTarget, Capturer, D3dDevice, Nv12Converter};
+use rewind_capture::{
+    targets, CaptureOptions, CaptureTarget, Capturer, Chroma, Converter, D3dDevice,
+};
 use rewind_nvenc::{Encoder, EncoderConfig};
 
 use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
@@ -334,7 +336,7 @@ fn start_audio(config: &Config) -> Vec<AudioChannel> {
 struct Pipeline {
     device: Arc<D3dDevice>,
     capturer: Capturer,
-    converter: Nv12Converter,
+    converter: Converter,
     encoder: Encoder,
     ring: PacketRing,
     audio: Vec<AudioChannel>,
@@ -621,11 +623,16 @@ fn setup(config: &Config) -> Result<Pipeline> {
     )?;
 
     let encoder_config = config.encoder_config(source_width, source_height);
-    let converter = Nv12Converter::new(
+    let converter = Converter::new(
         &device,
         encoder_config.width,
         encoder_config.height,
         config.color_settings(),
+        if encoder_config.full_chroma {
+            Chroma::Yuv444
+        } else {
+            Chroma::Yuv420
+        },
         encoder_config.required_input_surfaces(),
     )?;
 
