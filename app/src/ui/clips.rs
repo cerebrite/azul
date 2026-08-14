@@ -111,7 +111,7 @@ pub fn scan(directory: &Path, previous: &[ClipEntry]) -> Vec<ClipEntry> {
         })
         .collect();
 
-    clips.sort_by(|a, b| b.modified.cmp(&a.modified));
+    clips.sort_by_key(|clip| std::cmp::Reverse(clip.modified));
     clips
 }
 

@@ -16,8 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      # No version here: rust-toolchain.toml decides, so CI and a desk build
+      # are the same compiler.
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.93.1"
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
@@ -51,7 +54,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.93.1"
       - uses: Swatinem/rust-cache@v2
 
       - name: Point bindgen at LLVM

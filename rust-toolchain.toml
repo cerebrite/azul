@@ -1,0 +1,9 @@
+# Pinned so that a build here and a build in CI are the same build.
+#
+# Without this, CI takes whatever stable is current and fails on lints that did
+# not exist when the code was written, which says nothing about the code and
+# blocks releases for no reason. Raising this is a deliberate change, made when
+# there is time to deal with whatever the newer compiler has to say.
+[toolchain]
+channel = "1.93.1"
+components = ["clippy", "rustfmt"]
