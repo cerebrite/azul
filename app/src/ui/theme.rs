@@ -45,6 +45,10 @@ pub const TIMELINE_BG: Color32 = Color32::from_rgb(0x11, 0x13, 0x17);
 /// visible, because they are the only places a cut can land.
 pub const TIMELINE_KEYFRAME: Color32 = Color32::from_rgb(0x4A, 0x53, 0x60);
 pub const SEGMENT_KEEP: Color32 = Color32::from_rgb(0x2C, 0x6E, 0x49);
+/// The same two colours lifted for use on a dark control, where the timeline's
+/// fills are too dim to read as an icon.
+pub const SEGMENT_KEEP_ON: Color32 = Color32::from_rgb(0x5F, 0xC9, 0x8E);
+pub const SEGMENT_REMOVE_ON: Color32 = Color32::from_rgb(0xE0, 0x77, 0x77);
 pub const SEGMENT_REMOVE: Color32 = Color32::from_rgb(0x7A, 0x33, 0x33);
 pub const PLAYHEAD: Color32 = Color32::from_rgb(0xF5, 0xC2, 0x4D);
 

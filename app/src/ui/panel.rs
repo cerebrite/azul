@@ -106,6 +106,8 @@ pub enum Icon {
     Record,
     Replay,
     Microphone,
+    /// Anything the machine is playing, as opposed to a microphone.
+    Speaker,
     Settings,
     Statistics,
     Quit,
@@ -160,25 +162,61 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
             }
         }
         Icon::Microphone => {
+            // A capsule on a stand. The body was drawn narrow with a corner
+            // radius more than half its width, which rounds a capsule into a
+            // blob: at this size it read as the digit zero rather than a
+            // microphone.
             let body = egui::Rect::from_center_size(
-                centre - egui::vec2(0.0, 2.0),
-                egui::vec2(7.0, 11.0),
+                centre - egui::vec2(0.0, 3.0),
+                egui::vec2(8.0, 12.0),
             );
-            painter.rect_stroke(body, egui::CornerRadius::same(4), stroke, egui::StrokeKind::Inside);
+            painter.rect_filled(body, egui::CornerRadius::same(4), colour);
+            // The cradle, drawn as an arc under the capsule.
+            let mut cradle = Vec::with_capacity(13);
+            for step in 0..=12 {
+                let angle = std::f32::consts::PI * (0.12 + step as f32 / 12.0 * 0.76);
+                cradle.push(egui::pos2(
+                    centre.x + 7.5 * angle.cos(),
+                    centre.y - 1.0 + 7.5 * angle.sin(),
+                ));
+            }
+            painter.add(egui::Shape::line(cradle, stroke));
             painter.line_segment(
                 [
-                    egui::pos2(centre.x, centre.y + 6.0),
-                    egui::pos2(centre.x, centre.y + 9.0),
+                    egui::pos2(centre.x, centre.y + 6.5),
+                    egui::pos2(centre.x, centre.y + 9.5),
                 ],
                 stroke,
             );
-            painter.line_segment(
-                [
-                    egui::pos2(centre.x - 4.0, centre.y + 9.0),
-                    egui::pos2(centre.x + 4.0, centre.y + 9.0),
+        }
+        Icon::Speaker => {
+            // A cone facing right, with two arcs for the sound leaving it.
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(centre.x - 8.0, centre.y - 3.0),
+                    egui::pos2(centre.x - 4.5, centre.y - 3.0),
+                    egui::pos2(centre.x - 0.5, centre.y - 7.5),
+                    egui::pos2(centre.x - 0.5, centre.y + 7.5),
+                    egui::pos2(centre.x - 4.5, centre.y + 3.0),
+                    egui::pos2(centre.x - 8.0, centre.y + 3.0),
                 ],
-                stroke,
-            );
+                colour,
+                egui::Stroke::NONE,
+            ));
+            for (index, radius) in [3.5f32, 6.5].into_iter().enumerate() {
+                let mut arc = Vec::with_capacity(11);
+                for step in 0..=10 {
+                    let angle = -std::f32::consts::FRAC_PI_3
+                        + step as f32 / 10.0 * std::f32::consts::FRAC_PI_3 * 2.0;
+                    arc.push(egui::pos2(
+                        centre.x + 1.5 + radius * angle.cos(),
+                        centre.y + radius * angle.sin(),
+                    ));
+                }
+                // The outer arc a little lighter, so they stay distinct.
+                let tint = if index == 0 { colour } else { colour.gamma_multiply(0.7) };
+                painter.add(egui::Shape::line(arc, egui::Stroke::new(1.6, tint)));
+            }
         }
         Icon::Settings => {
             painter.circle_stroke(centre, 4.5, stroke);
@@ -247,6 +285,85 @@ pub fn transport_button(ui: &mut egui::Ui, symbol: Symbol, tooltip: &str) -> egu
     response.on_hover_text(tooltip)
 }
 
+/// An icon button: the same drawn symbol, sized for a toolbar rather than a
+/// transport bar, and tinted.
+///
+/// Every icon in this application is drawn, never typed. A glyph that the
+/// font happens not to carry renders as an empty box, and there is no way to
+/// know which it carries without trying it on the machine it will run on.
+/// Shapes always look like what they are.
+pub fn icon_button(
+    ui: &mut egui::Ui,
+    symbol: Symbol,
+    tooltip: &str,
+    tint: egui::Color32,
+) -> egui::Response {
+    icon_button_enabled(ui, symbol, tooltip, tint, true)
+}
+
+/// As [`icon_button`], but able to be greyed out.
+pub fn icon_button_enabled(
+    ui: &mut egui::Ui,
+    symbol: Symbol,
+    tooltip: &str,
+    tint: egui::Color32,
+    enabled: bool,
+) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(32.0, 28.0), egui::Sense::click());
+
+    let fill = if !enabled {
+        theme::CONTROL
+    } else if response.is_pointer_button_down_on() {
+        theme::CONTROL_ACTIVE
+    } else if response.hovered() {
+        theme::CONTROL_HOVER
+    } else {
+        theme::CONTROL
+    };
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(5), fill);
+
+    let tint = if enabled {
+        tint
+    } else {
+        // Visibly unavailable rather than simply unresponsive.
+        tint.gamma_multiply(0.35)
+    };
+    draw_symbol(ui.painter(), symbol, rect.center(), tint);
+
+    let response = response.on_hover_text(tooltip);
+    if enabled {
+        response
+    } else {
+        // Consumed, so a disabled button cannot be clicked.
+        let mut response = response;
+        response.flags -= egui::response::Flags::CLICKED;
+        response
+    }
+}
+
+/// A borderless icon button, for a window control that should not look like a
+/// piece of the interface it sits in.
+pub fn plain_icon_button(ui: &mut egui::Ui, symbol: Symbol, tooltip: &str) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(34.0, 28.0), egui::Sense::click());
+
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(5), theme::CONTROL_HOVER);
+    }
+
+    let colour = if response.hovered() {
+        theme::TEXT_PRIMARY
+    } else {
+        theme::TEXT_SECONDARY
+    };
+    draw_symbol(ui.painter(), symbol, rect.center(), colour);
+
+    response.on_hover_text(tooltip)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Symbol {
     Play,
@@ -257,6 +374,22 @@ pub enum Symbol {
     NextFrame,
     MarkIn,
     MarkOut,
+    /// Window close, which here means putting the window away.
+    Close,
+    /// Marking keeps what is inside the segment.
+    Keep,
+    /// Marking cuts out what is inside the segment.
+    Cut,
+    /// Throw away every mark.
+    ClearAll,
+    /// Throw away the selected mark.
+    Delete,
+    /// Reveal in the file manager.
+    Folder,
+    /// Write the result out.
+    Export,
+    /// Look at the folder again.
+    Refresh,
 }
 
 fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colour: egui::Color32) {
@@ -300,6 +433,176 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
         Symbol::NextFrame => triangle(painter, centre, true, 6.0),
         // The cut markers echo the handles on the timeline, so the button and
         // the mark it leaves read as the same thing.
+        Symbol::Close => {
+            let reach = 5.0;
+            let stroke = egui::Stroke::new(1.8, colour);
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x - reach, centre.y - reach),
+                    egui::pos2(centre.x + reach, centre.y + reach),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x + reach, centre.y - reach),
+                    egui::pos2(centre.x - reach, centre.y + reach),
+                ],
+                stroke,
+            );
+        }
+        // Keeping and cutting are the same strip of film, differing only in
+        // whether the middle survives, which is exactly the choice being made.
+        Symbol::Keep => {
+            painter.rect_filled(
+                egui::Rect::from_center_size(centre, egui::vec2(18.0, 9.0)),
+                egui::CornerRadius::same(2),
+                colour,
+            );
+        }
+        Symbol::Cut => {
+            let end = egui::vec2(5.0, 9.0);
+            painter.rect_filled(
+                egui::Rect::from_center_size(
+                    egui::pos2(centre.x - 6.5, centre.y),
+                    end,
+                ),
+                egui::CornerRadius::same(2),
+                colour,
+            );
+            painter.rect_filled(
+                egui::Rect::from_center_size(
+                    egui::pos2(centre.x + 6.5, centre.y),
+                    end,
+                ),
+                egui::CornerRadius::same(2),
+                colour,
+            );
+        }
+        // A bin: lid, handle, body. Recognisable at this size where anything
+        // more detailed turns to mush.
+        Symbol::Delete => {
+            let stroke = egui::Stroke::new(1.6, colour);
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x - 6.0, centre.y - 4.0),
+                    egui::pos2(centre.x + 6.0, centre.y - 4.0),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x - 2.0, centre.y - 6.5),
+                    egui::pos2(centre.x + 2.0, centre.y - 6.5),
+                ],
+                stroke,
+            );
+            painter.rect_stroke(
+                egui::Rect::from_center_size(
+                    egui::pos2(centre.x, centre.y + 2.0),
+                    egui::vec2(9.0, 10.0),
+                ),
+                egui::CornerRadius::same(2),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        // Marks being swept away: the same strip as Keep, struck through.
+        Symbol::ClearAll => {
+            painter.rect_stroke(
+                egui::Rect::from_center_size(centre, egui::vec2(18.0, 9.0)),
+                egui::CornerRadius::same(2),
+                egui::Stroke::new(1.5, colour),
+                egui::StrokeKind::Inside,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x - 7.0, centre.y + 6.0),
+                    egui::pos2(centre.x + 7.0, centre.y - 6.0),
+                ],
+                egui::Stroke::new(1.8, colour),
+            );
+        }
+        Symbol::Folder => {
+            let stroke = egui::Stroke::new(1.6, colour);
+            // A tab along the top edge, then the body under it.
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x - 8.0, centre.y - 5.0),
+                    egui::pos2(centre.x - 1.0, centre.y - 5.0),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x - 1.0, centre.y - 5.0),
+                    egui::pos2(centre.x + 1.0, centre.y - 2.5),
+                ],
+                stroke,
+            );
+            painter.rect_stroke(
+                egui::Rect::from_center_size(
+                    egui::pos2(centre.x, centre.y + 1.5),
+                    egui::vec2(17.0, 10.0),
+                ),
+                egui::CornerRadius::same(2),
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        // Something leaving: an arrow out of an open-sided box.
+        Symbol::Export => {
+            let stroke = egui::Stroke::new(1.7, colour);
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x - 7.0, centre.y + 6.0),
+                    egui::pos2(centre.x + 7.0, centre.y + 6.0),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(centre.x, centre.y - 7.0),
+                    egui::pos2(centre.x, centre.y + 2.0),
+                ],
+                stroke,
+            );
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(centre.x, centre.y - 8.0),
+                    egui::pos2(centre.x - 4.5, centre.y - 2.5),
+                    egui::pos2(centre.x + 4.5, centre.y - 2.5),
+                ],
+                colour,
+                egui::Stroke::NONE,
+            ));
+        }
+        // Most of a circle with an arrowhead on the loose end, which is the
+        // shape everything else uses for this.
+        Symbol::Refresh => {
+            let radius = 6.0;
+            let stroke = egui::Stroke::new(1.7, colour);
+            let mut points = Vec::with_capacity(20);
+            for step in 0..=20 {
+                // Three quarters of a turn, leaving a gap for the head.
+                let angle = std::f32::consts::PI * 0.35
+                    + step as f32 / 20.0 * std::f32::consts::PI * 1.55;
+                points.push(egui::pos2(
+                    centre.x + radius * angle.cos(),
+                    centre.y + radius * angle.sin(),
+                ));
+            }
+            painter.add(egui::Shape::line(points, stroke));
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(centre.x + 8.0, centre.y - 1.0),
+                    egui::pos2(centre.x + 2.0, centre.y - 2.5),
+                    egui::pos2(centre.x + 6.0, centre.y - 7.0),
+                ],
+                colour,
+                egui::Stroke::NONE,
+            ));
+        }
         Symbol::MarkIn => {
             bar(painter, centre.x - 5.0, 7.0);
             triangle(painter, egui::pos2(centre.x + 3.0, centre.y), true, 5.0);

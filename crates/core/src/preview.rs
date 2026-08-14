@@ -45,6 +45,39 @@ pub struct FrameDecoder {
     bottom_up: bool,
 }
 
+/// The size to decode a preview at: the source halved as many times as it can
+/// be while staying at least `max_height` tall. `None` means decode as-is.
+///
+/// Only halvings, never an arbitrary target. Halving is the one case the
+/// scaler has a fast path for, and measurement is emphatic about it: asking a
+/// 1080p clip for 540 is a third faster than not scaling at all, while asking
+/// the same clip for 720 is a third *slower* than not scaling at all, because
+/// an awkward ratio drops it onto a general resampler that costs more than it
+/// saves.
+fn preview_size((width, height): (u32, u32), max_height: u32) -> Option<(u32, u32)> {
+    let mut size = (width, height);
+    while size.1 / 2 >= max_height.max(1) && size.0 > 2 && size.1 > 2 {
+        size = (size.0 / 2, size.1 / 2);
+    }
+    // Even, since a subsampled intermediate format cannot express an odd size.
+    let size = (size.0 & !1, size.1 & !1);
+    (size != (width, height)).then_some(size)
+}
+
+/// The frame size the file itself holds, before any conversion.
+fn native_frame_size(reader: &IMFSourceReader) -> Option<(u32, u32)> {
+    // SAFETY: the reader is live; the first video stream and its first type
+    // are the documented selectors.
+    let native = unsafe {
+        reader.GetNativeMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, 0)
+    }
+    .ok()?;
+    // SAFETY: frame size is packed as two 32-bit halves of one 64-bit value.
+    let packed = unsafe { native.GetUINT64(&MF_MT_FRAME_SIZE) }.ok()?;
+    let (width, height) = ((packed >> 32) as u32, (packed & 0xFFFF_FFFF) as u32);
+    (width > 0 && height > 0).then_some((width, height))
+}
+
 /// Whether the file at `path` stores colour at full resolution.
 ///
 /// Returns `None` when the question cannot be answered, which covers anything
@@ -65,7 +98,20 @@ fn is_full_chroma(path: &Path) -> Option<bool> {
 }
 
 impl FrameDecoder {
+    /// Opens a clip at its own resolution.
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_scaled(path, 0)
+    }
+
+    /// Opens a clip, asking the decoder for frames no taller than
+    /// `max_height`. Zero keeps the source size.
+    ///
+    /// A preview is drawn a few hundred pixels tall, so decoding, converting
+    /// and uploading a full 1080p frame for it is several times the work for a
+    /// picture nobody can see the detail of. The reader's own video processor
+    /// does the scaling, which is both faster than doing it here and free of an
+    /// extra copy.
+    pub fn open_scaled(path: &Path, max_height: u32) -> Result<Self> {
         // Checked before anything else, because Media Foundation's own failure
         // for such a file is a bare E_FAIL several calls later, which tells
         // nobody anything. The file itself says plainly what the trouble is.
@@ -103,6 +149,14 @@ impl FrameDecoder {
         }
         .with_context(|| format!("could not open {} for preview", path.display()))?;
 
+        // The size to ask for, worked out from what the file actually holds so
+        // the shape is kept.
+        let scaled = if max_height > 0 {
+            native_frame_size(&reader).and_then(|size| preview_size(size, max_height))
+        } else {
+            None
+        };
+
         // Asking for RGB32 output makes the reader insert whatever conversion
         // is needed, so the frame arrives ready to upload.
         // SAFETY: a fresh media type described below.
@@ -112,16 +166,42 @@ impl FrameDecoder {
             output.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
             output.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
         }
+        if let Some((width, height)) = scaled {
+            // SAFETY: frame size is one 64-bit attribute holding both halves.
+            unsafe {
+                output.SetUINT64(&MF_MT_FRAME_SIZE, ((width as u64) << 32) | height as u64)?;
+            }
+        }
+
         // SAFETY: the reader is live and the stream index is the documented
         // "first video stream" selector.
-        unsafe {
+        let set = unsafe {
             reader.SetCurrentMediaType(
                 MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
                 None,
                 &output,
             )
+        };
+
+        // Not every decoder will scale on the way out. Falling back to the
+        // source size costs speed, not correctness, so it is worth trying for
+        // rather than refusing to open the clip.
+        if set.is_err() && scaled.is_some() {
+            // SAFETY: clearing the size leaves an otherwise identical type.
+            unsafe { output.DeleteItem(&MF_MT_FRAME_SIZE) }
+                .context("could not drop the requested preview size")?;
+            // SAFETY: as above, with the reader still live.
+            unsafe {
+                reader.SetCurrentMediaType(
+                    MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
+                    None,
+                    &output,
+                )
+            }
+            .context("this file's video cannot be converted for preview")?;
+        } else {
+            set.context("this file's video cannot be converted for preview")?;
         }
-        .context("this file's video cannot be converted for preview")?;
 
         // SAFETY: the reader is live and configured.
         let current: IMFMediaType = unsafe {
@@ -390,6 +470,23 @@ impl EncodeWideNul for std::ffi::OsStr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_is_halved_while_it_stays_big_enough() {
+        // 1080 halves to 540, which still covers a 400-tall preview. Halving
+        // again would land under it.
+        assert_eq!(preview_size((1920, 1080), 400), Some((960, 540)));
+        // Room to halve twice.
+        assert_eq!(preview_size((1920, 1080), 260), Some((480, 270)));
+    }
+
+    #[test]
+    fn a_preview_no_larger_than_asked_for_is_left_alone() {
+        // Halving would put it under the size the preview is drawn at, so the
+        // source is already the right answer.
+        assert_eq!(preview_size((1920, 1080), 700), None);
+        assert_eq!(preview_size((640, 360), 540), None);
+    }
 
     /// Two rows of one pixel: the first row is blue, the second is red.
     const TWO_ROWS: [u8; 8] = [

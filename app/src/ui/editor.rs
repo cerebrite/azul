@@ -384,11 +384,6 @@ fn transport(ui: &mut egui::Ui, state: &mut EditorState) {
         {
             state.mark_end();
         }
-        ui.label(
-            egui::RichText::new("set start / end")
-                .small()
-                .color(theme::TEXT_SECONDARY),
-        );
     });
 }
 
@@ -398,23 +393,60 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
     ui.horizontal(|ui| {
         ui.add_space(4.0);
 
-        ui.label("Marked segments");
-        ui.selectable_value(&mut state.mode, Mode::Keep, "Keep");
-        ui.selectable_value(&mut state.mode, Mode::Remove, "Remove");
+        // What a mark means: keep what is inside it, or cut it out. Shown as
+        // the two shapes the timeline itself draws, in the colours it uses, so
+        // the button and its result are recognisably the same thing.
+        let keep = state.mode == Mode::Keep;
+        if panel::icon_button(
+            ui,
+            panel::Symbol::Keep,
+            "Marks keep what is inside them",
+            if keep { theme::SEGMENT_KEEP_ON } else { theme::TEXT_SECONDARY },
+        )
+        .clicked()
+        {
+            state.mode = Mode::Keep;
+        }
+        if panel::icon_button(
+            ui,
+            panel::Symbol::Cut,
+            "Marks cut out what is inside them",
+            if keep { theme::TEXT_SECONDARY } else { theme::SEGMENT_REMOVE_ON },
+        )
+        .clicked()
+        {
+            state.mode = Mode::Remove;
+        }
 
-        if ui
-            .add_enabled(!state.segments.is_empty(), egui::Button::new("Clear"))
-            .clicked()
+        ui.add_space(8.0);
+
+        if panel::icon_button_enabled(
+            ui,
+            panel::Symbol::ClearAll,
+            "Clear every mark",
+            theme::TEXT_SECONDARY,
+            !state.segments.is_empty(),
+        )
+        .clicked()
         {
             state.segments.clear();
             state.pending_start = None;
             state.selected = None;
         }
 
-        if let Some(index) = state.selected {
-            if index < state.segments.len()
-                && ui.button("Delete selected").clicked()
-            {
+        let selected = state
+            .selected
+            .is_some_and(|index| index < state.segments.len());
+        if panel::icon_button_enabled(
+            ui,
+            panel::Symbol::Delete,
+            "Delete the selected mark",
+            theme::TEXT_SECONDARY,
+            selected,
+        )
+        .clicked()
+        {
+            if let Some(index) = state.selected {
                 state.segments.remove(index);
                 state.selected = None;
             }
@@ -426,9 +458,14 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             let exported = state.exported_segments();
             let ready = !exported.is_empty() && !state.output_name.trim().is_empty();
 
-            if ui
-                .add_enabled(ready, egui::Button::new("Export"))
-                .clicked()
+            if panel::icon_button_enabled(
+                ui,
+                panel::Symbol::Export,
+                "Export the marked pieces to a new clip",
+                theme::GOOD,
+                ready,
+            )
+            .clicked()
             {
                 let output = clip
                     .path
@@ -461,7 +498,14 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
                     .hint_text("name"),
             );
 
-            if ui.button("Show in folder").clicked() {
+            if panel::icon_button(
+                ui,
+                panel::Symbol::Folder,
+                "Show this clip in its folder",
+                theme::TEXT_SECONDARY,
+            )
+            .clicked()
+            {
                 outcome = Outcome::Reveal;
             }
         });

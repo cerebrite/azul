@@ -88,6 +88,9 @@ pub struct RewindApp {
     /// The last horizontal position handed to the windowing layer, so it is
     /// only told when the answer changes.
     last_x: Option<f32>,
+    /// Tracked because a window with no frame of its own has nothing else to
+    /// remember whether it is maximised.
+    maximised: bool,
     /// Set by `REWIND_FRAME_LOG`, read once rather than per frame.
     frame_log_enabled: bool,
     frames_drawn: u32,
@@ -158,6 +161,7 @@ impl RewindApp {
             is_overlay: false,
             parked: false,
             last_x: None,
+            maximised: false,
             frame_log_enabled: std::env::var_os("REWIND_FRAME_LOG").is_some(),
             frames_drawn: 0,
             frame_log: Instant::now(),
@@ -452,7 +456,11 @@ impl eframe::App for RewindApp {
         self.thumbnails.begin_frame();
         self.toasts.update(ctx);
 
-        egui::TopBottomPanel::top("header")
+        // Set inside the header and acted on after it, since the window cannot
+        // be moved about while the panel that asked for it is still drawing.
+        let mut put_away = false;
+
+        let header = egui::TopBottomPanel::top("header")
             .exact_height(52.0)
             .frame(egui::Frame::NONE.fill(theme::HEADER))
             .show(ctx, |ui| {
@@ -474,6 +482,14 @@ impl eframe::App for RewindApp {
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(14.0);
+                        // The window has no frame of its own, so it carries its
+                        // own close and minimise where they are expected.
+                        if !self.view.is_overlay() {
+                            if let Some(WindowAction::PutAway) = window_buttons(ui) {
+                                put_away = true;
+                            }
+                            ui.add_space(10.0);
+                        }
                         if self.recording {
                             let elapsed = self.stats.recording_secs.unwrap_or(0.0);
                             ui.colored_label(
@@ -490,6 +506,25 @@ impl eframe::App for RewindApp {
                     });
                 });
             });
+
+        // With no title bar of its own, the header has to do that job: drag it
+        // to move the window, double-click it to maximise, exactly as the bar
+        // it replaces would. The overlay is excluded, since it is pinned to the
+        // edge of the screen and moving it would only fight the slide.
+        if put_away {
+            self.view = View::Home;
+            self.dismiss();
+        }
+        if !self.view.is_overlay() {
+            let bar = header.response.interact(egui::Sense::click_and_drag());
+            if bar.is_pointer_button_down_on() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if bar.double_clicked() {
+                self.maximised = !self.maximised;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(self.maximised));
+            }
+        }
 
         egui::TopBottomPanel::bottom("status")
             .exact_height(30.0)
@@ -646,9 +681,17 @@ impl RewindApp {
                 .map(|t| t.name.clone())
                 .unwrap_or_else(|| format!("Track {}", index + 1));
 
+            // A microphone for a microphone, a speaker for anything the
+            // machine is playing. Both rows carrying a microphone made the
+            // desktop track look like a second input device.
+            let icon = match self.config.audio.tracks.get(index).map(|t| &t.source) {
+                Some(rewind_audio::AudioSource::Microphone) => panel::Icon::Microphone,
+                _ => panel::Icon::Speaker,
+            };
+
             let row = panel::row(
                 ui,
-                panel::Icon::Microphone,
+                icon,
                 &name,
                 if muted {
                     "Muted, recorded as silence"
@@ -897,7 +940,11 @@ impl RewindApp {
                 // the wrong shape for a video and a timeline, and an editor
                 // that covers everything else would be a nuisance.
                 const EDITOR: (f32, f32) = (1180.0, 760.0);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
+                // Still no frame from the system. A bar with the executable's
+                // name in it, above a header that already says what the view
+                // is, is the seam this design is trying not to have. Dragging
+                // and the window buttons live in that header instead.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(true));
                 ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(
                     egui::WindowLevel::Normal,
@@ -971,13 +1018,27 @@ impl RewindApp {
 
     fn gallery_view(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Refresh").clicked() {
+            if panel::icon_button(
+                ui,
+                panel::Symbol::Refresh,
+                "Look for new clips",
+                theme::TEXT_SECONDARY,
+            )
+            .clicked()
+            {
                 self.refresh_clips();
             }
-            if ui.button("Open folder").clicked() {
+            if panel::icon_button(
+                ui,
+                panel::Symbol::Folder,
+                "Open the clips folder",
+                theme::TEXT_SECONDARY,
+            )
+            .clicked()
+            {
                 clips::open_externally(&self.config.output.directory);
             }
-            ui.label(format!("{} clip(s)", self.clips.len()));
+            ui.label(format!("{} clips", self.clips.len()));
         });
         ui.add_space(6.0);
 
@@ -1191,6 +1252,29 @@ impl RewindApp {
 /// Starts the capture pipeline and hotkeys, returning a message if either
 /// failed.
 ///
+/// Close and minimise, drawn where a title bar would have put them.
+///
+/// Right to left, so close sits furthest out, which is where every Windows
+/// application puts it. Drawn as glyphs rather than text so they read at a
+/// glance, and kept to the two that matter: maximising is on the header's
+/// double-click, as it is on a real title bar.
+fn window_buttons(ui: &mut egui::Ui) -> Option<WindowAction> {
+    // Drawn, not typed. A character the font does not carry comes out as an
+    // empty box, which is what a typed cross did here.
+    panel::plain_icon_button(ui, panel::Symbol::Close, "Put away, capture keeps running")
+        .clicked()
+        .then_some(WindowAction::PutAway)
+}
+
+/// There is deliberately no minimise: this window is kept off the taskbar, so
+/// minimising would put it somewhere with nothing to click to bring it back.
+/// Putting it away and the hotkey are the two ways in and out.
+enum WindowAction {
+    /// Out of the way but still capturing, which is what closing means here.
+    /// Quitting is on the tray icon, where it cannot be hit by accident.
+    PutAway,
+}
+
 /// A failure is reported rather than fatal: the settings that caused it are
 /// exactly what the user needs the window open to fix.
 fn start_capture(config: Config) -> (Option<Recorder>, Option<HotkeyManager>, Option<String>) {
