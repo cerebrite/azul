@@ -17,12 +17,12 @@ license = "MIT"
 rust-version = "1.82"
 
 [workspace.dependencies]
-rewind-nvenc-sys = { path = "crates/nvenc-sys" }
-rewind-nvenc = { path = "crates/nvenc" }
-rewind-capture = { path = "crates/capture" }
-rewind-audio = { path = "crates/audio" }
-rewind-mux = { path = "crates/mux" }
-rewind-core = { path = "crates/core" }
+unravel-nvenc-sys = { path = "crates/nvenc-sys" }
+unravel-nvenc = { path = "crates/nvenc" }
+unravel-capture = { path = "crates/capture" }
+unravel-audio = { path = "crates/audio" }
+unravel-mux = { path = "crates/mux" }
+unravel-core = { path = "crates/core" }
 
 anyhow = "1.0"
 thiserror = "2.0"
@@ -45,9 +45,9 @@ strip = "symbols"
 
 # The capture/encode hot path is unusable without optimisation, so keep those
 # crates optimised even in debug builds.
-[profile.dev.package.rewind-capture]
+[profile.dev.package.unravel-capture]
 opt-level = 2
-[profile.dev.package.rewind-nvenc]
+[profile.dev.package.unravel-nvenc]
 opt-level = 2
-[profile.dev.package.rewind-mux]
+[profile.dev.package.unravel-mux]
 opt-level = 2

@@ -5,8 +5,8 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use rewind_mux::{annexb, mp4::VideoTrack, Mp4Builder, ParameterSets, Sample, VideoCodec};
-use rewind_nvenc::Codec;
+use unravel_mux::{annexb, mp4::VideoTrack, Mp4Builder, ParameterSets, Sample, VideoCodec};
+use unravel_nvenc::Codec;
 
 use crate::ring::{AudioPacket, StoredPacket};
 
@@ -166,7 +166,7 @@ fn add_audio_track(
         return false;
     }
 
-    let track = builder.add_audio_track(rewind_mux::AudioTrack {
+    let track = builder.add_audio_track(unravel_mux::AudioTrack {
         sample_rate: source.sample_rate,
         channels: source.channels,
         audio_specific_config: source.audio_specific_config.clone(),

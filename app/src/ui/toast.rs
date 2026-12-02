@@ -93,9 +93,9 @@ impl Toasts {
         let position = corner_position(ctx);
 
         ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("rewind-toast"),
+            egui::ViewportId::from_hash_of("unravel-toast"),
             egui::ViewportBuilder::default()
-                .with_title("rewind")
+                .with_title("unravel")
                 .with_inner_size([WIDTH, HEIGHT])
                 .with_position(position)
                 .with_decorations(false)

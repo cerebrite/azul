@@ -4,8 +4,8 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use rewind_mux::demux::TrackKind;
-use rewind_mux::Mp4Reader;
+use unravel_mux::demux::TrackKind;
+use unravel_mux::Mp4Reader;
 
 /// A clip on disk, described well enough to list without opening it again.
 #[derive(Debug, Clone)]
@@ -185,7 +185,7 @@ mod tests {
     /// rescan would reparse the whole folder.
     #[test]
     fn unchanged_files_reuse_cached_details() {
-        let dir = std::env::temp_dir().join("rewind_scan_cache_test");
+        let dir = std::env::temp_dir().join("unravel_scan_cache_test");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("fake.mp4");
         // Not a real MP4, so parsing it always fails; if the cache is consulted

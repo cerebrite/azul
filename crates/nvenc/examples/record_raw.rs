@@ -1,7 +1,7 @@
 //! End-to-end check: capture the primary display, convert to NV12 on the GPU,
 //! encode with NVENC, and write an Annex B elementary stream.
 //!
-//! `cargo run -p rewind-nvenc --example record_raw -- 5 out.h264`
+//! `cargo run -p unravel-nvenc --example record_raw -- 5 out.h264`
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
-use rewind_capture::{
+use unravel_capture::{
     targets, CaptureOptions, Capturer, Chroma, ColorSettings, Converter, D3dDevice,
 };
-use rewind_nvenc::{Encoder, EncoderConfig};
+use unravel_nvenc::{Encoder, EncoderConfig};
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();

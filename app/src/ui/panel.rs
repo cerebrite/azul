@@ -149,7 +149,7 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
         }
         Icon::Replay => {
             painter.circle_stroke(centre, r, stroke);
-            // Two left-pointing triangles, as on a rewind button.
+            // Two left-pointing triangles, as on a unravel button.
             for offset in [-3.0f32, 1.5] {
                 painter.add(egui::Shape::convex_polygon(
                     vec![

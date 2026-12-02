@@ -96,7 +96,7 @@ impl AudioCapture {
         let thread_running = running.clone();
 
         let handle = thread::Builder::new()
-            .name("rewind-audio".into())
+            .name("unravel-audio".into())
             .spawn(move || {
                 if let Err(e) = capture_thread(source, chunks_tx, format_tx.clone(), thread_running)
                 {

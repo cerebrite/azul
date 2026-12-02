@@ -89,7 +89,7 @@ impl HotkeyManager {
         let thread_running = running.clone();
 
         let handle = thread::Builder::new()
-            .name("rewind-hotkeys".into())
+            .name("unravel-hotkeys".into())
             .spawn(move || hotkey_thread(bindings, tx, ready_tx, thread_running))?;
 
         let thread_id = match ready_rx.recv() {

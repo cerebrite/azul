@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
 use eframe::egui;
-use rewind_core::preview::FrameDecoder;
+use unravel_core::preview::FrameDecoder;
 
 /// How tall a preview frame needs to be. The picture is drawn at roughly this
 /// size, and the decoder halves the source until it would fall below it.
@@ -310,7 +310,7 @@ fn spawn_decoder(path: PathBuf) -> Decoding {
     let (frames, frame_rx) = bounded::<Message>(QUEUE_DEPTH);
 
     let handle = std::thread::Builder::new()
-        .name("rewind-preview".into())
+        .name("unravel-preview".into())
         .spawn(move || decode_loop(path, request_rx, frames))
         .ok();
 
@@ -418,7 +418,7 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
     }
 }
 
-fn to_message(frame: rewind_core::preview::PreviewFrame) -> Message {
+fn to_message(frame: unravel_core::preview::PreviewFrame) -> Message {
     Message::Frame(Frame {
         width: frame.width as usize,
         height: frame.height as usize,

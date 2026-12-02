@@ -1,15 +1,15 @@
 [package]
-name = "rewind-core"
+name = "unravel-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "Replay buffer, hotkeys and clip assembly."
 
 [dependencies]
-rewind-audio = { workspace = true }
-rewind-capture = { workspace = true }
-rewind-nvenc = { workspace = true }
-rewind-mux = { workspace = true }
+unravel-audio = { workspace = true }
+unravel-capture = { workspace = true }
+unravel-nvenc = { workspace = true }
+unravel-mux = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }

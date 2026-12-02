@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use rewind_core::preview::FrameDecoder;
+use unravel_core::preview::FrameDecoder;
 
 /// How many to decode in a single frame.
 const PER_FRAME: usize = 2;

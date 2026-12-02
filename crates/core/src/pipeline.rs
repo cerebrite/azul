@@ -11,11 +11,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
-use rewind_audio::{now_100ns, AudioTrack};
-use rewind_capture::{
+use unravel_audio::{now_100ns, AudioTrack};
+use unravel_capture::{
     targets, CaptureOptions, CaptureTarget, Capturer, Chroma, Converter, D3dDevice,
 };
-use rewind_nvenc::{Encoder, EncoderConfig};
+use unravel_nvenc::{Encoder, EncoderConfig};
 
 use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
 use crate::config::Config;
@@ -94,7 +94,7 @@ impl Recorder {
         let (ready, ready_rx) = bounded(1);
 
         let handle = thread::Builder::new()
-            .name("rewind-capture".into())
+            .name("unravel-capture".into())
             .spawn(move || {
                 if let Err(e) = run(config, command_rx, events.clone(), ready) {
                     log::error!("capture pipeline stopped: {e:#}");
@@ -603,7 +603,7 @@ impl Pipeline {
 }
 
 fn setup(config: &Config) -> Result<Pipeline> {
-    if !rewind_capture::is_supported() {
+    if !unravel_capture::is_supported() {
         bail!("Windows Graphics Capture is not available on this system");
     }
 

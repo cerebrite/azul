@@ -37,7 +37,7 @@ impl Tray {
     pub fn new(ctx: egui::Context) -> Result<Self> {
         let menu = Menu::new();
 
-        let show = MenuItem::new("Open rewind", true, None);
+        let show = MenuItem::new("Open unravel", true, None);
         let save = MenuItem::new("Save clip", true, None);
         let record = MenuItem::new("Start/stop recording", true, None);
         let quit = MenuItem::new("Quit", true, None);
@@ -59,7 +59,7 @@ impl Tray {
 
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("rewind replay buffer")
+            .with_tooltip("unravel replay buffer")
             .with_icon(build_icon()?)
             .build()
             .context("could not create the tray icon")?;
@@ -92,7 +92,7 @@ fn spawn_forwarder(ctx: egui::Context, ids: MenuIds, sender: Sender<TrayCommand>
     let menu_ctx = ctx.clone();
     let menu_sender = sender.clone();
     thread::Builder::new()
-        .name("rewind-tray-menu".into())
+        .name("unravel-tray-menu".into())
         .spawn(move || {
             while let Ok(event) = MenuEvent::receiver().recv() {
                 let id = event.id();
@@ -116,7 +116,7 @@ fn spawn_forwarder(ctx: egui::Context, ids: MenuIds, sender: Sender<TrayCommand>
         })?;
 
     thread::Builder::new()
-        .name("rewind-tray-icon".into())
+        .name("unravel-tray-icon".into())
         .spawn(move || {
             while let Ok(event) = TrayIconEvent::receiver().recv() {
                 // Double-clicking the icon is the conventional way to bring an

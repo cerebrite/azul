@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use rewind_core::trim::Segment;
+use unravel_core::trim::Segment;
 
 use super::clips::ClipEntry;
 use super::panel;
@@ -114,7 +114,7 @@ impl EditorState {
 
         match self.mode {
             Mode::Keep => self.segments.clone(),
-            Mode::Remove => rewind_core::trim::invert(&self.segments, self.duration),
+            Mode::Remove => unravel_core::trim::invert(&self.segments, self.duration),
         }
     }
 
@@ -148,7 +148,7 @@ fn read_keyframes(path: &std::path::Path) -> Vec<f64> {
     let Ok(mut file) = std::fs::File::open(path) else {
         return Vec::new();
     };
-    let Ok(reader) = rewind_mux::Mp4Reader::open(&mut file) else {
+    let Ok(reader) = unravel_mux::Mp4Reader::open(&mut file) else {
         return Vec::new();
     };
     let Some(video) = reader.video_track() else {
@@ -497,7 +497,7 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
                         "Choose a different name; the source clip would be overwritten.".into(),
                     );
                 } else {
-                    match rewind_core::trim::export(&clip.path, &output, &exported) {
+                    match unravel_core::trim::export(&clip.path, &output, &exported) {
                         Ok(info) => {
                             outcome = Outcome::Exported(format!(
                                 "Exported {}, {:.2}s, {:.1} MB, copied without re-encoding",

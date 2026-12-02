@@ -9,11 +9,11 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use rewind_audio::AudioSource;
-use rewind_core::config::{
+use unravel_audio::AudioSource;
+use unravel_core::config::{
     AudioTrackConfig, ColorMatrixSetting, ColorRangeSetting, Config, Quality,
 };
-use rewind_nvenc::{Codec, Multipass, Preset, RateControl, Tuning};
+use unravel_nvenc::{Codec, Multipass, Preset, RateControl, Tuning};
 
 use super::keybind;
 use super::theme::{self, GOOD, WARN};
@@ -45,7 +45,7 @@ impl Default for SettingsCache {
 impl SettingsCache {
     fn monitors(&mut self) -> &[(String, String)] {
         if self.monitors_at.elapsed() > Duration::from_secs(5) {
-            self.monitors = rewind_capture::targets::monitors()
+            self.monitors = unravel_capture::targets::monitors()
                 .into_iter()
                 .map(|m| {
                     let label = format!(
@@ -73,7 +73,7 @@ impl SettingsCache {
             .iter()
             .map(|track| match &track.source {
                 AudioSource::Process { executable, .. } => {
-                    rewind_audio::find_process(executable).is_some()
+                    unravel_audio::find_process(executable).is_some()
                 }
                 _ => false,
             })

@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use rewind_audio::AudioSource;
-use rewind_capture::{ColorMatrix, ColorRange, ColorSettings};
-use rewind_nvenc::{Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal};
+use unravel_audio::AudioSource;
+use unravel_capture::{ColorMatrix, ColorRange, ColorSettings};
+use unravel_nvenc::{Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal};
 use serde::{Deserialize, Serialize};
 
 use crate::hotkey::{key_from_name, Binding, Modifiers};
@@ -461,15 +461,15 @@ impl Config {
 /// The user's Videos folder, falling back to the working directory.
 fn default_video_directory() -> PathBuf {
     std::env::var_os("USERPROFILE")
-        .map(|home| PathBuf::from(home).join("Videos").join("Rewind"))
+        .map(|home| PathBuf::from(home).join("Videos").join("unravel"))
         .unwrap_or_else(|| PathBuf::from("clips"))
 }
 
 /// Where the configuration lives.
 pub fn default_config_path() -> PathBuf {
     std::env::var_os("APPDATA")
-        .map(|dir| PathBuf::from(dir).join("Rewind").join("config.toml"))
-        .unwrap_or_else(|| PathBuf::from("rewind.toml"))
+        .map(|dir| PathBuf::from(dir).join("unravel").join("config.toml"))
+        .unwrap_or_else(|| PathBuf::from("unravel.toml"))
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 [package]
-name = "rewind-audio"
+name = "unravel-audio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

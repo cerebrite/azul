@@ -1,4 +1,4 @@
-//! The rewind mark, drawn rather than loaded.
+//! The unravel mark, drawn rather than loaded.
 //!
 //! A filled circle with two left-pointing triangles cut out of it. It is drawn
 //! from arithmetic at whatever size is asked for, which is what lets the same

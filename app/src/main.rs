@@ -1,4 +1,4 @@
-//! Rewind: a replay buffer and nothing else.
+//! unravel: a replay buffer and nothing else.
 
 mod mark;
 mod ui;
@@ -7,9 +7,9 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use crossbeam_channel::select;
-use rewind_core::config::default_config_path;
-use rewind_core::hotkey::Action;
-use rewind_core::{Config, Event, HotkeyManager, Recorder};
+use unravel_core::config::default_config_path;
+use unravel_core::hotkey::Action;
+use unravel_core::{Config, Event, HotkeyManager, Recorder};
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
@@ -31,7 +31,7 @@ fn main() -> Result<()> {
         let rest = &args[at + 1..];
         if rest.len() < 4 {
             eprintln!(
-                "usage: rewind --trim <input.mp4> <output.mp4> <start-seconds> <end-seconds>"
+                "usage: unravel --trim <input.mp4> <output.mp4> <start-seconds> <end-seconds>"
             );
             std::process::exit(2);
         }
@@ -144,7 +144,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn describe(binding: &rewind_core::config::HotkeyBinding) -> String {
+fn describe(binding: &unravel_core::config::HotkeyBinding) -> String {
     let mut parts = Vec::new();
     if binding.ctrl {
         parts.push("Ctrl");
@@ -168,7 +168,7 @@ fn trim_clip(input: &str, output: &str, start: f64, end: f64) -> Result<()> {
 
     // Report where the cut actually lands before doing the work, since video
     // can only start at a keyframe.
-    let points = rewind_core::trim::preview(&input, start, end)?;
+    let points = unravel_core::trim::preview(&input, start, end)?;
     if points.lead_in_secs() > 0.001 {
         println!(
             "in-point snapped back to {:.2}s ({:.2}s earlier than asked; keyframes are the only place a cut can start)",
@@ -177,7 +177,7 @@ fn trim_clip(input: &str, output: &str, start: f64, end: f64) -> Result<()> {
         );
     }
 
-    let info = rewind_core::trim::trim(&input, &output, start, end)?;
+    let info = unravel_core::trim::trim(&input, &output, start, end)?;
     println!(
         "wrote {}, {:.2}s, {} frames, {:.1} MB",
         info.path.display(),
@@ -207,7 +207,7 @@ fn recover(directory: &std::path::Path) -> Result<()> {
 
     let staged: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "rewindpart"))
+        .filter(|p| p.extension().is_some_and(|e| e == "unravelpart"))
         .collect();
 
     if staged.is_empty() {
@@ -218,7 +218,7 @@ fn recover(directory: &std::path::Path) -> Result<()> {
     for path in staged {
         let output = path.with_extension("mp4");
         print!("recovering {} ... ", path.display());
-        match rewind_core::remux(&path, &output) {
+        match unravel_core::remux(&path, &output) {
             Ok(info) => {
                 println!(
                     "{:.1}s, {:.1} MB -> {}",
@@ -238,7 +238,7 @@ fn recover(directory: &std::path::Path) -> Result<()> {
 
 fn list_targets() {
     println!("displays:");
-    for monitor in rewind_capture::targets::monitors() {
+    for monitor in unravel_capture::targets::monitors() {
         println!(
             "  {:<16} {}x{}{}",
             monitor.device_name,
@@ -253,23 +253,23 @@ fn list_targets() {
     }
 
     println!("\nwindows:");
-    for window in rewind_capture::targets::windows() {
+    for window in unravel_capture::targets::windows() {
         println!("  {}", window.title);
     }
 }
 
 fn print_help() {
     println!(
-        "rewind, a replay buffer and nothing else
+        "unravel, a replay buffer and nothing else
 
 usage:
-  rewind [--config <path>]   open the window
-  rewind --headless          run the replay buffer with no window
-  rewind --list              list capturable displays and windows
-  rewind --recover           mux any recording interrupted by a crash
-  rewind --trim <in> <out> <start> <end>
+  unravel [--config <path>]   open the window
+  unravel --headless          run the replay buffer with no window
+  unravel --list              list capturable displays and windows
+  unravel --recover           mux any recording interrupted by a crash
+  unravel --trim <in> <out> <start> <end>
                              cut a clip without re-encoding it
-  rewind --help              show this
+  unravel --help              show this
 
 The configuration file is written with defaults on first run and documents
 every setting through its field names."

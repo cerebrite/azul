@@ -7,12 +7,12 @@
 fn main() {
     #[cfg(windows)]
     {
-        println!("cargo:rerun-if-changed=../assets/rewind.ico");
+        println!("cargo:rerun-if-changed=../assets/unravel.ico");
 
         let mut resource = winresource::WindowsResource::new();
-        resource.set_icon("../assets/rewind.ico");
-        resource.set("FileDescription", "rewind, a replay buffer");
-        resource.set("ProductName", "rewind");
+        resource.set_icon("../assets/unravel.ico");
+        resource.set("FileDescription", "unravel, a replay buffer");
+        resource.set("ProductName", "unravel");
         resource.set("LegalCopyright", "MIT licensed");
 
         // A failure here is not worth stopping the build for: the result is an

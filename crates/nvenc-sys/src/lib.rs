@@ -5,7 +5,7 @@
 //! machines with no NVIDIA GPU, where [`NvEnc::load`] simply reports an error.
 
 #[cfg(not(target_arch = "x86_64"))]
-compile_error!("rewind-nvenc-sys assumes the x86_64 Windows ABI");
+compile_error!("unravel-nvenc-sys assumes the x86_64 Windows ABI");
 
 mod bindings {
     #![allow(

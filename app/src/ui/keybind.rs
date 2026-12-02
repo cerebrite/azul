@@ -4,7 +4,7 @@
 //! combination they were about to press anyway. This listens instead.
 
 use eframe::egui;
-use rewind_core::config::HotkeyBinding;
+use unravel_core::config::HotkeyBinding;
 
 use super::theme;
 
@@ -62,7 +62,7 @@ pub fn row(
             ui.ctx().request_repaint();
         }
 
-        if rewind_core::hotkey::key_from_name(&binding.key).is_none() {
+        if unravel_core::hotkey::key_from_name(&binding.key).is_none() {
             ui.colored_label(theme::BAD, "unusable");
         }
     });
@@ -213,7 +213,7 @@ mod tests {
         ] {
             let name = key_name(key).expect("should have a name");
             assert!(
-                rewind_core::hotkey::key_from_name(&name).is_some(),
+                unravel_core::hotkey::key_from_name(&name).is_some(),
                 "{name} is not registrable"
             );
         }

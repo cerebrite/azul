@@ -2,7 +2,12 @@
 *.mp4
 
 # A copy of the built binary, left in the root for convenience.
-rewind.exe
+unravel.exe
 
 # Built installers. They belong on a release, not in the history.
 /installer/output
+
+# Local context, never pushed
+CLAUDE.md
+.wolf/
+.claude/

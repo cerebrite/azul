@@ -1,5 +1,5 @@
 [package]
-name = "rewind-nvenc-sys"
+name = "unravel-nvenc-sys"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

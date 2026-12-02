@@ -1,16 +1,16 @@
 //! Smoke test: capture from a source for a few seconds, encode to AAC, and
 //! write an ADTS file that any player can open.
 //!
-//! `cargo run -p rewind-audio --example audio_probe -- system out.aac`
-//! `cargo run -p rewind-audio --example audio_probe -- mic out.aac`
-//! `cargo run -p rewind-audio --example audio_probe -- proc:chrome.exe out.aac`
+//! `cargo run -p unravel-audio --example audio_probe -- system out.aac`
+//! `cargo run -p unravel-audio --example audio_probe -- mic out.aac`
+//! `cargo run -p unravel-audio --example audio_probe -- proc:chrome.exe out.aac`
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
-use rewind_audio::{format, AacEncoder, AudioCapture, AudioSource};
+use unravel_audio::{format, AacEncoder, AudioCapture, AudioSource};
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -74,7 +74,7 @@ fn main() -> Result<()> {
             chunk.silent
         );
 
-        if std::env::var_os("REWIND_NO_ENCODE").is_some() {
+        if std::env::var_os("UNRAVEL_NO_ENCODE").is_some() {
             continue;
         }
 

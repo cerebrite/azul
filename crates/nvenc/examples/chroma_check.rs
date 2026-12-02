@@ -6,14 +6,14 @@
 //! 4:4:4 while the colours are scrambled. This writes a stream a decoder can
 //! check.
 //!
-//! `cargo run -p rewind-nvenc --example chroma_check -- 444 out.h264`
+//! `cargo run -p unravel-nvenc --example chroma_check -- 444 out.h264`
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
 use anyhow::{bail, Result};
-use rewind_capture::{Chroma, ColorSettings, Converter, D3dDevice};
-use rewind_nvenc::{Encoder, EncoderConfig, Preset, RateControl, Tuning};
+use unravel_capture::{Chroma, ColorSettings, Converter, D3dDevice};
+use unravel_nvenc::{Encoder, EncoderConfig, Preset, RateControl, Tuning};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC, D3D11_USAGE_IMMUTABLE,
 };

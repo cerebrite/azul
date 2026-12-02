@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use eframe::egui;
-use rewind_core::hotkey::Action;
-use rewind_core::{Config, Event, HotkeyManager, Recorder, Stats};
+use unravel_core::hotkey::Action;
+use unravel_core::{Config, Event, HotkeyManager, Recorder, Stats};
 
 use clips::ClipEntry;
 use editor::EditorState;
@@ -41,7 +41,7 @@ enum View {
 impl View {
     fn title(self) -> &'static str {
         match self {
-            View::Home => "rewind",
+            View::Home => "unravel",
             View::Gallery => "Gallery",
             View::Editor => "Edit clip",
             View::Settings => "Settings",
@@ -57,7 +57,7 @@ impl View {
     }
 }
 
-pub struct RewindApp {
+pub struct UnravelApp {
     config: Config,
     config_path: PathBuf,
     /// `None` when capture failed to start; the interface stays usable so the
@@ -91,7 +91,7 @@ pub struct RewindApp {
     /// Tracked because a window with no frame of its own has nothing else to
     /// remember whether it is maximised.
     maximised: bool,
-    /// Set by `REWIND_FRAME_LOG`, read once rather than per frame.
+    /// Set by `UNRAVEL_FRAME_LOG`, read once rather than per frame.
     frame_log_enabled: bool,
     frames_drawn: u32,
     frame_log: Instant,
@@ -124,7 +124,7 @@ pub struct RewindApp {
     status_shown_at: Instant,
 }
 
-impl RewindApp {
+impl UnravelApp {
     pub fn new(ctx: egui::Context, config: Config, config_path: PathBuf) -> Self {
         let (recorder, hotkeys, status) = start_capture(config.clone());
 
@@ -134,10 +134,10 @@ impl RewindApp {
         // than hidden, but it keeps the response immediate rather than waiting
         // for the next timed repaint.
         if let Some(hotkeys) = &hotkeys {
-            wake_on(ctx.clone(), hotkeys.events.clone(), "rewind-hotkey-wake");
+            wake_on(ctx.clone(), hotkeys.events.clone(), "unravel-hotkey-wake");
         }
         if let Some(recorder) = &recorder {
-            wake_on(ctx.clone(), recorder.events.clone(), "rewind-event-wake");
+            wake_on(ctx.clone(), recorder.events.clone(), "unravel-event-wake");
         }
 
         Self {
@@ -162,7 +162,7 @@ impl RewindApp {
             parked: false,
             last_x: None,
             maximised: false,
-            frame_log_enabled: std::env::var_os("REWIND_FRAME_LOG").is_some(),
+            frame_log_enabled: std::env::var_os("UNRAVEL_FRAME_LOG").is_some(),
             frames_drawn: 0,
             frame_log: Instant::now(),
             settings_dirty: false,
@@ -356,7 +356,7 @@ impl RewindApp {
     }
 }
 
-impl eframe::App for RewindApp {
+impl eframe::App for UnravelApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Off unless asked for. An interface that redraws when nothing has
         // changed is the most expensive thing this application can do, and it
@@ -558,7 +558,7 @@ impl eframe::App for RewindApp {
                         ui.add_space(10.0);
                         ui.colored_label(
                             theme::BAD,
-                            "Capture is not running. Check Settings, then restart rewind.",
+                            "Capture is not running. Check Settings, then restart unravel.",
                         );
                     }
                     self.home_view(ui);
@@ -572,7 +572,7 @@ impl eframe::App for RewindApp {
     }
 }
 
-impl RewindApp {
+impl UnravelApp {
     fn home_view(&mut self, ui: &mut egui::Ui) {
         // Gallery strip.
         let gallery = panel::row(
@@ -697,7 +697,7 @@ impl RewindApp {
             // machine is playing. Both rows carrying a microphone made the
             // desktop track look like a second input device.
             let icon = match self.config.audio.tracks.get(index).map(|t| &t.source) {
-                Some(rewind_audio::AudioSource::Microphone) => panel::Icon::Microphone,
+                Some(unravel_audio::AudioSource::Microphone) => panel::Icon::Microphone,
                 _ => panel::Icon::Speaker,
             };
 
@@ -758,7 +758,7 @@ impl RewindApp {
         let quit = panel::row(
             ui,
             panel::Icon::Quit,
-            "Quit rewind",
+            "Quit unravel",
             "Stops capturing. Escape only puts this panel away.",
             panel::Trailing::None,
         );
@@ -912,7 +912,7 @@ impl RewindApp {
 
         match HotkeyManager::new(bindings) {
             Ok(manager) => {
-                wake_on(ctx.clone(), manager.events.clone(), "rewind-hotkey-wake");
+                wake_on(ctx.clone(), manager.events.clone(), "unravel-hotkey-wake");
                 self.hotkeys = Some(manager);
                 if unusable.is_empty() {
                     self.note("Hotkeys updated.", false);
@@ -1244,7 +1244,7 @@ impl RewindApp {
                                     self.rebind_hotkeys(ui.ctx());
                                 } else {
                                     self.note(
-                                        "Settings saved. Restart rewind for capture and encoder \
+                                        "Settings saved. Restart unravel for capture and encoder \
                                          changes to take effect.",
                                         false,
                                     );
@@ -1372,7 +1372,7 @@ fn wake_on<T: Send + 'static>(
     }
 }
 
-impl RewindApp {
+impl UnravelApp {
     /// Brings the window back from wherever it was: parked, minimised, or
     /// simply behind whatever is being played.
     fn show_window(&mut self, ctx: &egui::Context) {
@@ -1408,15 +1408,15 @@ pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
             .with_always_on_top()
             .with_resizable(false)
             .with_taskbar(false)
-            .with_title("rewind"),
+            .with_title("unravel"),
         ..Default::default()
     };
 
     eframe::run_native(
-        "rewind",
+        "unravel",
         options,
         Box::new(move |cc| {
-            Ok(Box::new(RewindApp::new(
+            Ok(Box::new(UnravelApp::new(
                 cc.egui_ctx.clone(),
                 config,
                 config_path,
@@ -1426,7 +1426,7 @@ pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
     .map_err(|e| anyhow::anyhow!("could not open the window: {e}"))
 }
 
-impl Drop for RewindApp {
+impl Drop for UnravelApp {
     fn drop(&mut self) {
         // Stopping the recorder finishes any recording still running, so a
         // window closed mid-recording still leaves a playable file.

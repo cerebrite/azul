@@ -1,8 +1,8 @@
 /* Minimal freestanding <stdint.h> so nvEncodeAPI.h can be parsed by bindgen
  * without any system include tree. Types come from clang's own predefined
  * macros, so widths always match the target. */
-#ifndef REWIND_STUB_STDINT_H
-#define REWIND_STUB_STDINT_H
+#ifndef UNRAVEL_STUB_STDINT_H
+#define UNRAVEL_STUB_STDINT_H
 
 typedef __INT8_TYPE__ int8_t;
 typedef __INT16_TYPE__ int16_t;

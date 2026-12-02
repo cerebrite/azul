@@ -2763,103 +2763,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
-name = "rewind"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "eframe",
- "egui",
- "env_logger",
- "log",
- "rewind-audio",
- "rewind-capture",
- "rewind-core",
- "rewind-mux",
- "rewind-nvenc",
- "tray-icon",
- "windows 0.62.2",
- "winresource",
-]
-
-[[package]]
-name = "rewind-audio"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "env_logger",
- "log",
- "parking_lot",
- "serde",
- "thiserror 2.0.20",
- "windows 0.62.2",
- "windows-core 0.62.2",
-]
-
-[[package]]
-name = "rewind-capture"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "log",
- "parking_lot",
- "thiserror 2.0.20",
- "windows 0.62.2",
- "windows-core 0.62.2",
-]
-
-[[package]]
-name = "rewind-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "log",
- "parking_lot",
- "rewind-audio",
- "rewind-capture",
- "rewind-mux",
- "rewind-nvenc",
- "serde",
- "thiserror 2.0.20",
- "toml 0.8.2",
- "windows 0.62.2",
-]
-
-[[package]]
-name = "rewind-mux"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "log",
- "thiserror 2.0.20",
-]
-
-[[package]]
-name = "rewind-nvenc"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "env_logger",
- "log",
- "rewind-capture",
- "rewind-nvenc-sys",
- "serde",
- "thiserror 2.0.20",
- "windows 0.62.2",
-]
-
-[[package]]
-name = "rewind-nvenc-sys"
-version = "0.1.0"
-dependencies = [
- "bindgen",
- "libloading 0.8.9",
- "thiserror 2.0.20",
-]
-
-[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3464,6 +3367,103 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "unravel"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "eframe",
+ "egui",
+ "env_logger",
+ "log",
+ "tray-icon",
+ "unravel-audio",
+ "unravel-capture",
+ "unravel-core",
+ "unravel-mux",
+ "unravel-nvenc",
+ "windows 0.62.2",
+ "winresource",
+]
+
+[[package]]
+name = "unravel-audio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "env_logger",
+ "log",
+ "parking_lot",
+ "serde",
+ "thiserror 2.0.20",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "unravel-capture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "parking_lot",
+ "thiserror 2.0.20",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "unravel-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "log",
+ "parking_lot",
+ "serde",
+ "thiserror 2.0.20",
+ "toml 0.8.2",
+ "unravel-audio",
+ "unravel-capture",
+ "unravel-mux",
+ "unravel-nvenc",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "unravel-mux"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "unravel-nvenc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "env_logger",
+ "log",
+ "serde",
+ "thiserror 2.0.20",
+ "unravel-capture",
+ "unravel-nvenc-sys",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "unravel-nvenc-sys"
+version = "0.1.0"
+dependencies = [
+ "bindgen",
+ "libloading 0.8.9",
+ "thiserror 2.0.20",
+]
 
 [[package]]
 name = "url"

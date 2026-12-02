@@ -1,20 +1,20 @@
 ﻿[package]
-name = "rewind"
+name = "unravel"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "A replay buffer that does nothing else."
 
 [[bin]]
-name = "rewind"
+name = "unravel"
 path = "src/main.rs"
 
 [dependencies]
-rewind-core = { workspace = true }
-rewind-capture = { workspace = true }
-rewind-mux = { workspace = true }
-rewind-audio = { workspace = true }
-rewind-nvenc = { workspace = true }
+unravel-core = { workspace = true }
+unravel-capture = { workspace = true }
+unravel-mux = { workspace = true }
+unravel-audio = { workspace = true }
+unravel-nvenc = { workspace = true }
 anyhow = { workspace = true }
 log = { workspace = true }
 env_logger = { workspace = true }
