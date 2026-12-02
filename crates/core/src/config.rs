@@ -63,6 +63,7 @@ pub struct AudioTrackConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CaptureConfig {
+    pub mode: CaptureMode,
     /// Display device name such as `\\.\DISPLAY1`, or empty for the primary.
     pub monitor: String,
     /// Capture this window's process instead of a display, matched on the
@@ -77,6 +78,7 @@ pub struct CaptureConfig {
 impl Default for CaptureConfig {
     fn default() -> Self {
         Self {
+            mode: CaptureMode::Screen,
             monitor: String::new(),
             window_title: String::new(),
             capture_cursor: true,
@@ -181,6 +183,15 @@ impl Quality {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum CaptureMode {
+    Screen,
+    Game,
+}
+
+pub const SUPPORTED_GAMES: &[&str] = &[];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ColorMatrixSetting {
     Bt709,
     Bt601,
@@ -218,7 +229,7 @@ impl Default for BufferConfig {
             clip_secs: 30.0,
             after_secs: 0.0,
             length_secs: 0.0,
-            memory_limit_mb: 1024,
+            memory_limit_mb: 4096,
         }
     }
 }
