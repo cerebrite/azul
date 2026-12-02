@@ -822,13 +822,13 @@ impl UnravelApp {
                 );
             }
             None => {
-                painter.rect_filled(rect, egui::CornerRadius::same(4), theme::ROW_HOVER);
+                painter.rect_filled(rect, egui::CornerRadius::ZERO, theme::ROW_HOVER);
             }
         }
 
         painter.rect_stroke(
             rect,
-            egui::CornerRadius::same(4),
+            egui::CornerRadius::ZERO,
             egui::Stroke::new(
                 if response.hovered() { 2.0 } else { 1.0 },
                 if response.hovered() {
@@ -850,7 +850,7 @@ impl UnravelApp {
         );
         painter.rect_filled(
             egui::Rect::from_min_size(label_pos, galley.size() + egui::vec2(8.0, 4.0)),
-            egui::CornerRadius::same(3),
+            egui::CornerRadius::ZERO,
             egui::Color32::from_rgba_unmultiplied(0, 0, 0, 190),
         );
         painter.galley(
@@ -1102,7 +1102,7 @@ impl UnravelApp {
 
         if response.hovered() {
             ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(6), theme::ROW_HOVER);
+                .rect_filled(rect, egui::CornerRadius::ZERO, theme::ROW_HOVER);
         }
 
         let thumb = egui::Rect::from_min_size(
@@ -1119,7 +1119,7 @@ impl UnravelApp {
             ),
             None => {
                 ui.painter()
-                    .rect_filled(thumb, egui::CornerRadius::same(4), theme::TIMELINE_BG)
+                    .rect_filled(thumb, egui::CornerRadius::ZERO, theme::TIMELINE_BG)
             }
         };
 

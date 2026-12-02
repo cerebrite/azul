@@ -134,15 +134,15 @@ fn draw(ui: &mut egui::Ui, notice: &Notice, opacity: f32) {
             blend(from.b(), to.b()),
         )
     };
-    let background = egui::Color32::from_rgb(0x14, 0x16, 0x1A);
+    let background = egui::Color32::from_rgb(0x11, 0x12, 0x18);
 
-    painter.rect_filled(rect, egui::CornerRadius::same(10), background);
+    painter.rect_filled(rect, egui::CornerRadius::ZERO, background);
     painter.rect_stroke(
         rect,
-        egui::CornerRadius::same(10),
+        egui::CornerRadius::ZERO,
         egui::Stroke::new(
             1.0,
-            mix(egui::Color32::from_rgb(0x3A, 0x40, 0x4A), background),
+            mix(egui::Color32::from_rgb(0x27, 0x2A, 0x35), background),
         ),
         egui::StrokeKind::Inside,
     );
@@ -152,7 +152,7 @@ fn draw(ui: &mut egui::Ui, notice: &Notice, opacity: f32) {
         rect.min + egui::vec2(0.0, 10.0),
         egui::vec2(4.0, rect.height() - 20.0),
     );
-    painter.rect_filled(spine, egui::CornerRadius::same(2), mix(accent, background));
+    painter.rect_filled(spine, egui::CornerRadius::ZERO, mix(accent, background));
 
     let text_left = rect.min.x + 18.0;
 
@@ -161,7 +161,7 @@ fn draw(ui: &mut egui::Ui, notice: &Notice, opacity: f32) {
         egui::Align2::LEFT_CENTER,
         &notice.title,
         egui::FontId::new(16.0, egui::FontFamily::Proportional),
-        mix(egui::Color32::from_rgb(0xEC, 0xEF, 0xF2), background),
+        mix(egui::Color32::from_rgb(0xF4, 0xF7, 0xFF), background),
     );
 
     painter.text(
@@ -169,7 +169,7 @@ fn draw(ui: &mut egui::Ui, notice: &Notice, opacity: f32) {
         egui::Align2::LEFT_CENTER,
         &notice.detail,
         egui::FontId::new(13.0, egui::FontFamily::Proportional),
-        mix(egui::Color32::from_rgb(0xA8, 0xB0, 0xBB), background),
+        mix(egui::Color32::from_rgb(0x91, 0x96, 0xAA), background),
     );
 
     // A thin progress line showing how long is left.
@@ -179,7 +179,7 @@ fn draw(ui: &mut egui::Ui, notice: &Notice, opacity: f32) {
         egui::pos2(text_left, rect.max.y - 16.0),
         egui::vec2((rect.width() - 36.0) * remaining, 3.0),
     );
-    painter.rect_filled(track, egui::CornerRadius::same(2), mix(accent, background));
+    painter.rect_filled(track, egui::CornerRadius::ZERO, mix(accent, background));
 }
 
 /// Top-right of the display, falling back to a sensible spot if the size of the

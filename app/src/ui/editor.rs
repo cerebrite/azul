@@ -252,7 +252,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
     let duration = state.duration.max(0.001);
     let at = |seconds: f64| rect.min.x + (seconds / duration) as f32 * rect.width();
 
-    painter.rect_filled(rect, egui::CornerRadius::same(4), theme::TIMELINE_BG);
+    painter.rect_filled(rect, egui::CornerRadius::ZERO, theme::TIMELINE_BG);
 
     // Keyframes, drawn faintly: these are the only places a cut can start.
     for &keyframe in &state.keyframes {
@@ -273,7 +273,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
             egui::pos2(at(segment.start), rect.min.y + 4.0),
             egui::pos2(at(segment.end), rect.max.y - 12.0),
         );
-        painter.rect_filled(band, egui::CornerRadius::same(3), theme::SEGMENT_KEEP);
+        painter.rect_filled(band, egui::CornerRadius::ZERO, theme::SEGMENT_KEEP);
     }
 
     // What was marked, when that is the part being removed, so both are visible.
@@ -283,7 +283,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
                 egui::pos2(at(segment.start), rect.min.y + 4.0),
                 egui::pos2(at(segment.end), rect.max.y - 12.0),
             );
-            painter.rect_filled(band, egui::CornerRadius::same(3), theme::SEGMENT_REMOVE);
+            painter.rect_filled(band, egui::CornerRadius::ZERO, theme::SEGMENT_REMOVE);
         }
     }
 

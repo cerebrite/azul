@@ -27,7 +27,7 @@ pub fn row(
     let hovered = response.hovered();
     if hovered {
         ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(6), theme::ROW_HOVER);
+            .rect_filled(rect, egui::CornerRadius::ZERO, theme::ROW_HOVER);
     }
 
     let painter = ui.painter();
@@ -122,7 +122,7 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
             let rect = egui::Rect::from_center_size(centre, egui::vec2(r * 2.0, r * 1.6));
             painter.rect_stroke(
                 rect,
-                egui::CornerRadius::same(2),
+                egui::CornerRadius::ZERO,
                 stroke,
                 egui::StrokeKind::Inside,
             );
@@ -169,7 +169,7 @@ fn draw_icon(painter: &egui::Painter, icon: Icon, centre: egui::Pos2, colour: eg
             // microphone.
             let body =
                 egui::Rect::from_center_size(centre - egui::vec2(0.0, 3.0), egui::vec2(8.0, 12.0));
-            painter.rect_filled(body, egui::CornerRadius::same(4), colour);
+            painter.rect_filled(body, egui::CornerRadius::ZERO, colour);
             // The cradle, drawn as an arc under the capsule.
             let mut cradle = Vec::with_capacity(13);
             for step in 0..=12 {
@@ -281,7 +281,7 @@ pub fn transport_button(ui: &mut egui::Ui, symbol: Symbol, tooltip: &str) -> egu
         theme::CONTROL
     };
     ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(5), fill);
+        .rect_filled(rect, egui::CornerRadius::ZERO, fill);
 
     draw_symbol(ui.painter(), symbol, rect.center(), theme::TEXT_PRIMARY);
 
@@ -324,7 +324,7 @@ pub fn icon_button_enabled(
         theme::CONTROL
     };
     ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(5), fill);
+        .rect_filled(rect, egui::CornerRadius::ZERO, fill);
 
     let tint = if enabled {
         tint
@@ -352,7 +352,7 @@ pub fn plain_icon_button(ui: &mut egui::Ui, symbol: Symbol, tooltip: &str) -> eg
 
     if response.hovered() {
         ui.painter()
-            .rect_filled(rect, egui::CornerRadius::same(5), theme::CONTROL_HOVER);
+            .rect_filled(rect, egui::CornerRadius::ZERO, theme::CONTROL_HOVER);
     }
 
     let colour = if response.hovered() {
@@ -457,7 +457,7 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
         Symbol::Keep => {
             painter.rect_filled(
                 egui::Rect::from_center_size(centre, egui::vec2(18.0, 9.0)),
-                egui::CornerRadius::same(2),
+                egui::CornerRadius::ZERO,
                 colour,
             );
         }
@@ -465,12 +465,12 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
             let end = egui::vec2(5.0, 9.0);
             painter.rect_filled(
                 egui::Rect::from_center_size(egui::pos2(centre.x - 6.5, centre.y), end),
-                egui::CornerRadius::same(2),
+                egui::CornerRadius::ZERO,
                 colour,
             );
             painter.rect_filled(
                 egui::Rect::from_center_size(egui::pos2(centre.x + 6.5, centre.y), end),
-                egui::CornerRadius::same(2),
+                egui::CornerRadius::ZERO,
                 colour,
             );
         }
@@ -497,7 +497,7 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
                     egui::pos2(centre.x, centre.y + 2.0),
                     egui::vec2(9.0, 10.0),
                 ),
-                egui::CornerRadius::same(2),
+                egui::CornerRadius::ZERO,
                 stroke,
                 egui::StrokeKind::Inside,
             );
@@ -506,7 +506,7 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
         Symbol::ClearAll => {
             painter.rect_stroke(
                 egui::Rect::from_center_size(centre, egui::vec2(18.0, 9.0)),
-                egui::CornerRadius::same(2),
+                egui::CornerRadius::ZERO,
                 egui::Stroke::new(1.5, colour),
                 egui::StrokeKind::Inside,
             );
@@ -540,7 +540,7 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
                     egui::pos2(centre.x, centre.y + 1.5),
                     egui::vec2(17.0, 10.0),
                 ),
-                egui::CornerRadius::same(2),
+                egui::CornerRadius::ZERO,
                 stroke,
                 egui::StrokeKind::Inside,
             );
