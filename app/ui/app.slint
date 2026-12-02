@@ -23,6 +23,8 @@ export global HomeState {
 
 component ClipCard inherits Rectangle {
     in property <ClipItem> item;
+    property <length> menu-x;
+    property <length> menu-y;
     callback clicked();
     width: 288px;
     height: 188px;
@@ -77,13 +79,15 @@ component ClipCard inherits Rectangle {
         }
         pointer-event(event) => {
             if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                root.menu-x = self.mouse-x;
+                root.menu-y = self.mouse-y;
                 menu.show();
             }
         }
     }
     menu := PopupWindow {
-        x: touch.pressed-x;
-        y: touch.pressed-y;
+        x: root.menu-x;
+        y: root.menu-y;
         width: 140px;
         height: 42px;
         Rectangle {
