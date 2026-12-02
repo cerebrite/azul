@@ -39,12 +39,23 @@ impl Default for AudioConfig {
                 AudioTrackConfig {
                     name: "Desktop".into(),
                     bitrate: 128_000,
-                    source: AudioSource::SystemLoopback,
+                    source: AudioSource::Process {
+                        executable: "Spotify.exe".into(),
+                        exclude: true,
+                    },
                 },
                 AudioTrackConfig {
                     name: "Microphone".into(),
                     bitrate: 128_000,
                     source: AudioSource::Microphone,
+                },
+                AudioTrackConfig {
+                    name: "Music".into(),
+                    bitrate: 128_000,
+                    source: AudioSource::Process {
+                        executable: "Spotify.exe".into(),
+                        exclude: false,
+                    },
                 },
             ],
         }

@@ -51,6 +51,11 @@ impl AudioTrack {
         })
     }
 
+    pub fn take_over(&mut self, old: &AudioTrack) {
+        self.next_expected_100ns = old.next_expected_100ns;
+        self.muted = old.muted;
+    }
+
     pub fn is_muted(&self) -> bool {
         self.muted
     }

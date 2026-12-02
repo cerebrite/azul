@@ -256,8 +256,7 @@ fn open_client(source: &AudioSource) -> Result<(IAudioClient, StreamFormat)> {
             executable,
             exclude,
         } => {
-            let pid = find_process(executable)
-                .with_context(|| format!("no running process named '{executable}'"))?;
+            let pid = find_process(executable).unwrap_or_else(std::process::id);
             let client = activate_process_loopback(pid, *exclude)?;
             let format = initialise_process_loopback(&client)?;
             Ok((client, format))
@@ -492,6 +491,7 @@ pub fn find_process(executable: &str) -> Option<u32> {
     };
 
     let wanted = executable.to_ascii_lowercase();
+    let mut matches: Vec<(u32, u32)> = Vec::new();
     // SAFETY: `entry.dwSize` is set as the API requires.
     let mut ok = unsafe { Process32FirstW(snapshot, &mut entry) }.is_ok();
     while ok {
@@ -502,13 +502,16 @@ pub fn find_process(executable: &str) -> Option<u32> {
             .unwrap_or(entry.szExeFile.len());
         let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
         if name.to_ascii_lowercase() == wanted {
-            return Some(entry.th32ProcessID);
+            matches.push((entry.th32ProcessID, entry.th32ParentProcessID));
         }
         // SAFETY: `snapshot` is still live.
         ok = unsafe { Process32NextW(snapshot, &mut entry) }.is_ok();
     }
 
-    None
+    matches
+        .iter()
+        .find(|(_, parent)| !matches.iter().any(|(pid, _)| pid == parent))
+        .map(|(pid, _)| *pid)
 }
 
 /// Balances `CoInitializeEx` for the lifetime of the capture thread.

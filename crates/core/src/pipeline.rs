@@ -11,14 +11,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
 use crossbeam_channel::{bounded, unbounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use unravel_audio::{now_100ns, AudioTrack};
+use unravel_audio::{find_process, now_100ns, AudioSource, AudioTrack};
 use unravel_capture::{
     targets, CaptureOptions, CaptureTarget, Capturer, Chroma, Converter, D3dDevice,
 };
 use unravel_nvenc::{Encoder, EncoderConfig};
 
 use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
-use crate::config::{CaptureMode, Config, SUPPORTED_GAMES};
+use crate::config::{AudioTrackConfig, CaptureMode, Config, SUPPORTED_GAMES};
 use crate::recording::{AudioTrackInfo, Recording};
 use crate::ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
 
@@ -78,6 +78,7 @@ pub struct Stats {
     pub buffer_paused: bool,
     /// Which audio tracks are muted, in configuration order.
     pub muted_tracks: Vec<bool>,
+    pub track_names: Vec<String>,
 }
 
 /// Handle to a running capture thread.
@@ -276,9 +277,11 @@ fn run(
                     .map(|r| r.duration_secs(now_100ns())),
                 buffer_paused: pipeline.buffer_paused,
                 muted_tracks: pipeline.audio.iter().map(|c| c.track.is_muted()).collect(),
+                track_names: pipeline.audio.iter().map(|c| c.track.name.clone()).collect(),
             }));
             bytes_since_stats = 0;
             last_stats = now;
+            pipeline.retarget_audio();
             if config.capture.mode == CaptureMode::Game && game_window().is_none() {
                 stopped = false;
                 break;
@@ -327,6 +330,16 @@ struct AudioChannel {
     track: AudioTrack,
     ring: AudioRing,
     config: Vec<u8>,
+    source: AudioSource,
+    bitrate: u32,
+    pid: Option<u32>,
+}
+
+fn source_pid(source: &AudioSource) -> Option<u32> {
+    match source {
+        AudioSource::Process { executable, .. } => find_process(executable),
+        _ => None,
+    }
 }
 
 /// Starts every configured audio source.
@@ -334,13 +347,35 @@ struct AudioChannel {
 /// A source that cannot start is reported and skipped. A missing microphone, or
 /// a game that is not running yet, must not stop the replay buffer, which is
 /// the part the user actually depends on.
-fn start_audio(config: &Config) -> Vec<AudioChannel> {
+fn start_audio(config: &Config, game: Option<String>) -> Vec<AudioChannel> {
     if !config.audio.enabled {
         return Vec::new();
     }
 
+    let tracks: Vec<AudioTrackConfig> = match game {
+        Some(executable) => std::iter::once(AudioTrackConfig {
+            name: "Game".into(),
+            bitrate: 128_000,
+            source: AudioSource::Process {
+                executable,
+                exclude: false,
+            },
+        })
+        .chain(
+            config
+                .audio
+                .tracks
+                .iter()
+                .filter(|t| matches!(t.source, AudioSource::Microphone))
+                .cloned(),
+        )
+        .collect(),
+        None => config.audio.tracks.clone(),
+    };
+
     let mut channels = Vec::new();
-    for wanted in &config.audio.tracks {
+    for wanted in &tracks {
+        let pid = source_pid(&wanted.source);
         match AudioTrack::new(wanted.name.clone(), wanted.source.clone(), wanted.bitrate) {
             Ok(track) => {
                 let config_bytes = track.audio_specific_config().unwrap_or_default();
@@ -357,6 +392,9 @@ fn start_audio(config: &Config) -> Vec<AudioChannel> {
                         config.memory_limit_bytes() / 8,
                     ),
                     config: config_bytes,
+                    source: wanted.source.clone(),
+                    bitrate: wanted.bitrate,
+                    pid,
                 });
             }
             Err(e) => log::warn!("audio track {:?} unavailable: {e:#}", wanted.name),
@@ -534,6 +572,40 @@ impl Pipeline {
         Ok(Some(path))
     }
 
+    fn retarget_audio(&mut self) {
+        for (index, channel) in self.audio.iter_mut().enumerate() {
+            let pid = source_pid(&channel.source);
+            if pid == channel.pid {
+                continue;
+            }
+            let mut track = match AudioTrack::new(
+                channel.track.name.clone(),
+                channel.source.clone(),
+                channel.bitrate,
+            ) {
+                Ok(track) => track,
+                Err(e) => {
+                    log::warn!("audio track {:?} could not switch: {e:#}", channel.track.name);
+                    continue;
+                }
+            };
+            for packet in channel.track.finish().unwrap_or_default() {
+                if let Some(recording) = &mut self.recording {
+                    let _ = recording.push_audio(index, &packet.data, packet.frames);
+                }
+                channel.ring.push(AudioPacket {
+                    data: packet.data,
+                    wall_100ns: packet.timestamp_100ns,
+                    frames: packet.frames,
+                });
+            }
+            track.take_over(&channel.track);
+            log::info!("audio track {:?} now follows pid {pid:?}", channel.track.name);
+            channel.track = track;
+            channel.pid = pid;
+        }
+    }
+
     fn flush_audio(&mut self) {
         for channel in &mut self.audio {
             if let Ok(packets) = channel.track.finish() {
@@ -689,7 +761,13 @@ fn setup(config: &Config) -> Result<Pipeline> {
         converter,
         encoder,
         ring,
-        audio: start_audio(config),
+        audio: start_audio(
+            config,
+            (config.capture.mode == CaptureMode::Game)
+                .then(game_window)
+                .flatten()
+                .map(|w| w.process),
+        ),
         recording: None,
         recording_pending_keyframe: false,
         buffer_paused: false,
