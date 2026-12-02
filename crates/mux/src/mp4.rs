@@ -722,13 +722,13 @@ fn build_esds(w: &mut Writer, audio_specific_config: &[u8], sample_rate: u32) {
     w.full_box(b"esds", 0, 0, |w| {
         // ES_Descriptor
         w.u8(0x03);
-        write_descriptor_length(w, 23 + audio_specific_config.len());
+        write_descriptor_length(w, 32 + audio_specific_config.len());
         w.u16(1) // ES id
             .u8(0); // no stream dependency, no URL, no OCR
 
         // DecoderConfigDescriptor
         w.u8(0x04);
-        write_descriptor_length(w, 15 + audio_specific_config.len());
+        write_descriptor_length(w, 18 + audio_specific_config.len());
         w.u8(0x40) // MPEG-4 audio
             .u8(0x15) // audio stream
             .u24(0) // buffer size

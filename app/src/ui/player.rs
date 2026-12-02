@@ -1,8 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use unravel_audio::Playback;
+use unravel_core::waveform::RATE;
 use unravel_core::preview::{FrameDecoder, PreviewFrame};
 
 const PREVIEW_HEIGHT: u32 = 400;
@@ -35,6 +38,9 @@ pub struct Player {
     duration: f64,
     playing: bool,
     started: Option<(Instant, f64)>,
+    pcm: Arc<Vec<Vec<i16>>>,
+    audible: Arc<Mutex<Vec<bool>>>,
+    sound: Option<Playback>,
 }
 
 struct Decoding {
@@ -66,6 +72,25 @@ impl Player {
             duration: 0.0,
             playing: false,
             started: None,
+            pcm: Arc::new(Vec::new()),
+            audible: Arc::new(Mutex::new(Vec::new())),
+            sound: None,
+        }
+    }
+
+    pub fn set_audio(&mut self, pcm: Vec<Vec<i16>>) {
+        self.pcm = Arc::new(pcm);
+        self.restart_sound();
+    }
+
+    pub fn set_audible(&self, keep: Vec<bool>) {
+        *self.audible.lock().unwrap() = keep;
+    }
+
+    fn restart_sound(&mut self) {
+        self.sound = None;
+        if self.playing {
+            self.sound = Some(Playback::start(self.pcm.clone(), self.audible.clone(), RATE, self.position));
         }
     }
 
@@ -106,12 +131,14 @@ impl Player {
         }
         self.playing = true;
         self.started = Some((Instant::now(), self.position));
+        self.restart_sound();
         self.request(Request::Play);
     }
 
     pub fn pause(&mut self) {
         self.playing = false;
         self.started = None;
+        self.sound = None;
         self.request(Request::Pause);
     }
 
@@ -119,6 +146,7 @@ impl Player {
         self.position = seconds.clamp(0.0, self.duration.max(0.0));
         if self.playing {
             self.started = Some((Instant::now(), self.position));
+            self.restart_sound();
         }
         if (self.position - self.requested).abs() >= 0.001 {
             self.requested = self.position;
@@ -129,6 +157,10 @@ impl Player {
     pub fn scrub(&mut self, seconds: f64) {
         self.position = seconds.clamp(0.0, self.duration.max(0.0));
         self.requested = f64::NEG_INFINITY;
+        if self.playing {
+            self.started = Some((Instant::now(), self.position));
+            self.restart_sound();
+        }
         self.request(Request::Scrub(self.position));
     }
 
@@ -176,6 +208,7 @@ impl Player {
         if stopped {
             self.playing = false;
             self.started = None;
+            self.sound = None;
         }
 
         let frame = newest?;

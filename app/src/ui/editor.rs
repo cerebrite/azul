@@ -165,13 +165,14 @@ impl Editor {
             })
             .unwrap();
 
-        let (wave_path, buckets) = (path.to_path_buf(), ((height - 68.0) / 8.0) as usize);
+        let (wave_path, buckets) = (path.to_path_buf(), ((height - 68.0) / 8.0).max(1.0) as usize);
         std::thread::Builder::new()
             .name("unravel-waveform".into())
             .spawn(move || {
-                if let Ok(peaks) = waveform::peaks(&wave_path, buckets.max(1)) {
+                if let Ok(pcm) = waveform::decode(&wave_path) {
+                    let peaks = waveform::peaks(&pcm, duration, buckets);
                     let _ = slint::invoke_from_event_loop(move || {
-                        with_editor(|editor| editor.peaks_ready(id, peaks))
+                        with_editor(|editor| editor.peaks_ready(id, peaks, pcm))
                     });
                 }
             })
@@ -190,9 +191,10 @@ impl Editor {
         }
     }
 
-    fn peaks_ready(&mut self, id: u64, peaks: Vec<Vec<f32>>) {
+    fn peaks_ready(&mut self, id: u64, peaks: Vec<Vec<f32>>, pcm: Vec<Vec<i16>>) {
         if self.generation.load(Ordering::SeqCst) == id && peaks.len() == self.tracks.len() {
             self.peaks = peaks;
+            self.player.set_audio(pcm);
             self.sync_lanes();
         }
     }
@@ -218,6 +220,8 @@ impl Editor {
     }
 
     fn sync_lanes(&self) {
+        self.player
+            .set_audible((0..self.tracks.len()).map(|i| !self.now.muted[i] && !self.now.deleted[i]).collect());
         self.lanes.set_vec(
             (0..self.tracks.len())
                 .filter(|&i| !self.now.deleted[i])
