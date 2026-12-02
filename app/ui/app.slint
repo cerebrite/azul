@@ -31,6 +31,8 @@ component ClipCard inherits Rectangle {
     width: 288px;
     height: 188px;
     Rectangle {
+        x: 0px;
+        y: 0px;
         width: 288px;
         height: 162px;
         border-radius: 10px;
@@ -66,6 +68,7 @@ component ClipCard inherits Rectangle {
         }
     }
     Text {
+        x: 0px;
         y: 170px;
         text: root.item.date;
         font-size: 13px;
@@ -89,6 +92,8 @@ component HomePage inherits Flickable {
         width: root.width - 48px;
         height: 220px;
         Text {
+            x: 0px;
+            y: 0px;
             height: 20px;
             text: section.name;
             font-size: 15px;
@@ -97,6 +102,7 @@ component HomePage inherits Flickable {
             vertical-alignment: center;
         }
         Flickable {
+            x: 0px;
             y: 32px;
             width: parent.width;
             height: 188px;
@@ -104,6 +110,7 @@ component HomePage inherits Flickable {
             interactive: false;
             for entry[j] in section.clips: ClipCard {
                 x: j * 304px;
+                y: 0px;
                 item: entry;
                 clicked => {
                     HomeState.open-clip(entry.path);
@@ -217,6 +224,7 @@ export component AppWindow inherits Window {
             }
         }
         if Shell.view == 0: HomePage {
+            x: 0px;
             y: 88px;
             width: parent.width;
             height: parent.height - 88px;
@@ -227,6 +235,7 @@ export component AppWindow inherits Window {
         }
         if Shell.view != 2: MainBar {
             x: (parent.width - self.width) / 2;
+            y: 0px;
         }
         Rectangle {
             border-width: 1px;

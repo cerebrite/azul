@@ -80,6 +80,7 @@ component Timeline inherits Rectangle {
         width: 160px;
         height: self.y1 - self.y0;
         Rectangle {
+            x: 0px;
             y: 8px;
             width: 3px;
             height: parent.height - 16px;
@@ -93,6 +94,7 @@ component Timeline inherits Rectangle {
             background: #FFFFFF;
         }
         Rectangle {
+            y: 0px;
             height: 16px;
             border-radius: 6px;
             background: #FFFFFF;
@@ -268,6 +270,7 @@ export component EditorPage inherits Rectangle {
     MenuBarFrame {
         width: 427px;
         x: (parent.width - self.width) / 2;
+        y: 0px;
         MenuButton {
             x: 12px;
             y: 12px;
