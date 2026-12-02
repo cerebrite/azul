@@ -1,6 +1,6 @@
 use slint::winit_030::winit;
 use slint::winit_030::WinitWindowAccessor;
-use winit::platform::windows::WindowExtWindows;
+use winit::platform::windows::{IconExtWindows, WindowExtWindows};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Graphics::Dwm::{
@@ -58,12 +58,15 @@ fn round(hwnd: HWND) {
 
 pub fn prepare_main(window: &slint::Window) {
     window.with_winit_window(|window| {
-        window.set_skip_taskbar(true);
+        let icon = winit::window::Icon::from_resource(1, None).ok();
+        window.set_window_icon(icon.clone());
+        window.set_taskbar_icon(icon);
         round(handle(window));
     });
 }
 
 pub fn prepare_toast(window: &slint::Window) {
+    window.with_winit_window(|window| window.set_skip_taskbar(true));
     let hwnd = hwnd(window).unwrap();
     round(hwnd);
     unsafe {
