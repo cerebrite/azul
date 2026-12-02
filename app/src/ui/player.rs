@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError};
+use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use unravel_core::preview::{FrameDecoder, PreviewFrame};
 
@@ -186,7 +186,7 @@ impl Player {
 }
 
 fn spawn_decoder(path: PathBuf) -> Decoding {
-    let (requests, request_rx) = bounded::<Request>(32);
+    let (requests, request_rx) = unbounded::<Request>();
     let (frames, frame_rx) = bounded::<Message>(QUEUE_DEPTH);
 
     let handle = std::thread::Builder::new()
