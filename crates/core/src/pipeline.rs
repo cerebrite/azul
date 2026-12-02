@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
-use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
+use crossbeam_channel::{bounded, unbounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use unravel_audio::{now_100ns, AudioTrack};
 use unravel_capture::{
     targets, CaptureOptions, CaptureTarget, Capturer, Chroma, Converter, D3dDevice,
@@ -18,7 +18,7 @@ use unravel_capture::{
 use unravel_nvenc::{Encoder, EncoderConfig};
 
 use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
-use crate::config::Config;
+use crate::config::{CaptureMode, Config, SUPPORTED_GAMES};
 use crate::recording::{AudioTrackInfo, Recording};
 use crate::ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
 
@@ -56,6 +56,7 @@ pub enum Event {
     /// polling.
     Stats(Stats),
     Failed(String),
+    WaitingForGame,
     Stopped,
 }
 
@@ -96,7 +97,7 @@ impl Recorder {
         let handle = thread::Builder::new()
             .name("unravel-capture".into())
             .spawn(move || {
-                if let Err(e) = run(config, command_rx, events.clone(), ready) {
+                if let Err(e) = drive(config, command_rx, events.clone(), ready) {
                     log::error!("capture pipeline stopped: {e:#}");
                     let _ = events.send(Event::Failed(format!("{e:#}")));
                 }
@@ -146,24 +147,54 @@ impl Drop for Recorder {
     }
 }
 
-fn run(
+fn drive(
     config: Config,
     commands: Receiver<Command>,
     events: Sender<Event>,
     ready: Sender<Result<()>>,
 ) -> Result<()> {
-    let outcome = setup(&config);
-    let mut pipeline = match outcome {
-        Ok(p) => {
-            let _ = ready.send(Ok(()));
-            p
+    if config.capture.mode == CaptureMode::Screen {
+        match setup(&config) {
+            Ok(pipeline) => {
+                let _ = ready.send(Ok(()));
+                run(&config, pipeline, &commands, &events)?;
+            }
+            Err(e) => {
+                let _ = ready.send(Err(anyhow::anyhow!("{e:#}")));
+            }
         }
-        Err(e) => {
-            let _ = ready.send(Err(anyhow::anyhow!("{e:#}")));
+        return Ok(());
+    }
+
+    let _ = ready.send(Ok(()));
+    loop {
+        let _ = events.send(Event::WaitingForGame);
+        while game_window().is_none() {
+            match commands.recv_timeout(Duration::from_secs(2)) {
+                Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                _ => {}
+            }
+        }
+        if run(&config, setup(&config)?, &commands, &events)? {
             return Ok(());
         }
-    };
+    }
+}
 
+fn game_window() -> Option<targets::WindowInfo> {
+    targets::windows().into_iter().find(|w| {
+        SUPPORTED_GAMES
+            .iter()
+            .any(|game| w.process.eq_ignore_ascii_case(game))
+    })
+}
+
+fn run(
+    config: &Config,
+    mut pipeline: Pipeline,
+    commands: &Receiver<Command>,
+    events: &Sender<Event>,
+) -> Result<bool> {
     let _ = events.send(Event::Started {
         width: pipeline.encoder_config.width,
         height: pipeline.encoder_config.height,
@@ -174,6 +205,7 @@ fn run(
     let mut next_tick = Instant::now();
     let mut last_stats = Instant::now();
     let mut bytes_since_stats = 0usize;
+    let mut stopped = true;
 
     loop {
         match commands.try_recv() {
@@ -247,6 +279,10 @@ fn run(
             }));
             bytes_since_stats = 0;
             last_stats = now;
+            if config.capture.mode == CaptureMode::Game && game_window().is_none() {
+                stopped = false;
+                break;
+            }
         }
 
         // If encoding overran the frame interval, skip the sleep and let the
@@ -283,7 +319,7 @@ fn run(
         }
     }
 
-    Ok(())
+    Ok(stopped)
 }
 
 /// One audio source plus the ring holding its encoded output.
@@ -666,20 +702,11 @@ fn setup(config: &Config) -> Result<Pipeline> {
     })
 }
 
-/// Works out what to capture, preferring an explicitly named window, then a
-/// named display, then the primary display.
+/// Works out what to capture: a supported game's window in Game mode,
+/// otherwise a named display, then the primary display.
 fn resolve_target(config: &Config) -> Result<(CaptureTarget, u32, u32)> {
-    if !config.capture.window_title.is_empty() {
-        let needle = config.capture.window_title.to_lowercase();
-        let window = targets::windows()
-            .into_iter()
-            .find(|w| w.title.to_lowercase().contains(&needle))
-            .with_context(|| {
-                format!(
-                    "no visible window matching '{}'",
-                    config.capture.window_title
-                )
-            })?;
+    if config.capture.mode == CaptureMode::Game {
+        let window = game_window().context("no supported game is running")?;
         log::info!("capturing window '{}'", window.title);
         // The window's size is only known once the capture item exists, so the
         // primary display's size is used as an upper bound for setup.

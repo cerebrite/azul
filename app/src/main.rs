@@ -136,6 +136,7 @@ fn main() -> Result<()> {
                     );
                 }
                 Ok(Event::Failed(message)) => eprintln!("error: {message}"),
+                Ok(Event::WaitingForGame) => println!("waiting for a game"),
                 Ok(Event::Stopped) | Err(_) => break,
             },
         }

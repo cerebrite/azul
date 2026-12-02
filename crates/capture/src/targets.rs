@@ -3,7 +3,12 @@
 use std::ffi::c_void;
 
 use windows::core::BOOL;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, TRUE};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
@@ -12,8 +17,8 @@ use windows::Win32::Graphics::Gdi::{
 /// `MONITORINFOF_PRIMARY` from WinUser.h; the `windows` crate does not surface it.
 const MONITORINFOF_PRIMARY: u32 = 1;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible,
-    GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+    EnumWindows, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
 };
 
 use crate::wgc::CaptureTarget;
@@ -40,6 +45,7 @@ impl MonitorInfo {
 pub struct WindowInfo {
     pub handle: HWND,
     pub title: String,
+    pub process: String,
 }
 
 impl WindowInfo {
@@ -154,11 +160,36 @@ unsafe extern "system" fn window_proc(hwnd: HWND, data: LPARAM) -> BOOL {
         if written <= 0 {
             return TRUE;
         }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
         out.push(WindowInfo {
             handle: hwnd,
             title: String::from_utf16_lossy(&buf[..written as usize]),
+            process: process_name(pid),
         });
     }
 
     TRUE
+}
+
+fn process_name(pid: u32) -> String {
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return String::new();
+        };
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let named = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        );
+        let _ = CloseHandle(handle);
+        if named.is_err() {
+            return String::new();
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        path.rsplit('\\').next().unwrap_or_default().to_string()
+    }
 }
