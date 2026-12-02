@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use crossbeam_channel::{bounded, unbounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -543,7 +543,7 @@ impl Pipeline {
             return Ok(None);
         }
 
-        let name = clip::timestamped_name(&self.name, SystemTime::now());
+        let name = clip::timestamped_name(&self.name, clip::local_now());
         let path = config.output.directory.join(name);
 
         let audio: Vec<AudioTrackInfo> = self
@@ -670,7 +670,7 @@ impl Pipeline {
             bail!("the replay buffer is empty");
         }
 
-        let name = clip::timestamped_name(&self.name, SystemTime::now());
+        let name = clip::timestamped_name(&self.name, clip::local_now());
         let path: PathBuf = config.output.directory.join(name);
 
         // Audio is gathered from the instant the video range starts, so the

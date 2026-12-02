@@ -219,6 +219,14 @@ fn sample_durations(packets: &[StoredPacket]) -> Vec<u32> {
     durations
 }
 
+pub fn local_now() -> std::time::SystemTime {
+    let mut local = windows::Win32::Foundation::FILETIME::default();
+    let utc = unsafe { windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime() };
+    let _ = unsafe { windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime(&utc, &mut local) };
+    let ticks = ((local.dwHighDateTime as u64) << 32) | local.dwLowDateTime as u64;
+    std::time::UNIX_EPOCH + std::time::Duration::from_nanos((ticks - 116_444_736_000_000_000) * 100)
+}
+
 /// A filename that sorts chronologically and never collides within a second.
 pub fn timestamped_name(prefix: &str, when: std::time::SystemTime) -> String {
     let secs = when
