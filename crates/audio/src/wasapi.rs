@@ -24,8 +24,10 @@ use windows::Win32::Media::Audio::{
     AUDIOCLIENT_ACTIVATION_PARAMS_0, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
     AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
     PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
-    WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    WAVEFORMATEX, WAVEFORMATEXTENSIBLE, DEVICE_STATE_ACTIVE,
 };
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::System::Com::STGM_READ;
 use windows::Win32::Media::KernelStreaming::WAVE_FORMAT_EXTENSIBLE;
 
 /// The two waveform subtypes that matter, declared here because the `windows`
@@ -61,8 +63,11 @@ pub enum AudioSource {
         #[serde(default)]
         exclude: bool,
     },
-    /// The default recording device.
-    Microphone,
+    /// A recording device, by endpoint ID. Empty means the Windows default.
+    Microphone {
+        #[serde(default)]
+        device: String,
+    },
 }
 
 /// A block of captured audio.
@@ -244,8 +249,8 @@ fn open_client(source: &AudioSource) -> Result<(IAudioClient, StreamFormat)> {
             let format = initialise_shared(&client, true)?;
             Ok((client, format))
         }
-        AudioSource::Microphone => {
-            let device = default_device(false)?;
+        AudioSource::Microphone { device } => {
+            let device = microphone(device)?;
             // SAFETY: `device` is a live endpoint.
             let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
                 .context("could not activate the recording device")?;
@@ -384,6 +389,46 @@ fn default_device(render: bool) -> Result<IMMDevice> {
             "no default recording device"
         }
     })
+}
+
+fn microphone(id: &str) -> Result<IMMDevice> {
+    if id.is_empty() {
+        return default_device(false);
+    }
+    let enumerator: IMMDeviceEnumerator =
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+            .context("could not create the audio device enumerator")?;
+    let wide: Vec<u16> = id.encode_utf16().chain([0]).collect();
+    unsafe { enumerator.GetDevice(PCWSTR(wide.as_ptr())) }.or_else(|_| default_device(false))
+}
+
+pub fn microphones() -> Vec<(String, String)> {
+    std::thread::spawn(|| unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let list = (|| -> Result<Vec<(String, String)>> {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let devices = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            let mut found = Vec::new();
+            for i in 0..devices.GetCount()? {
+                let device = devices.Item(i)?;
+                let raw = device.GetId()?;
+                let id = raw.to_string()?;
+                CoTaskMemFree(Some(raw.0 as *const _));
+                let name = device
+                    .OpenPropertyStore(STGM_READ)?
+                    .GetValue(&PKEY_Device_FriendlyName)?
+                    .to_string();
+                found.push((id, name));
+            }
+            Ok(found)
+        })()
+        .unwrap_or_default();
+        CoUninitialize();
+        list
+    })
+    .join()
+    .unwrap_or_default()
 }
 
 /// Completion handler for `ActivateAudioInterfaceAsync`, which has no

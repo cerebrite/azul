@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use unravel_core::config::{CaptureMode, HotkeyBinding};
+use unravel_audio::{microphones, AudioSource};
 use unravel_core::Config;
 use unravel_nvenc::{Codec, Preset, RateControl};
 
@@ -166,6 +167,18 @@ fn set_choice(config: &mut Config, key: &str, i: usize) {
         }
         _ => {
             if let Some(track) = key
+                .strip_prefix("audio.device.")
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                if let AudioSource::Microphone { device } = &mut config.audio.tracks[track].source {
+                    *device = if i == 0 {
+                        String::new()
+                    } else {
+                        microphones()[i - 1].0.clone()
+                    };
+                }
+            }
+            if let Some(track) = key
                 .strip_prefix("audio.bitrate.")
                 .and_then(|n| n.parse::<usize>().ok())
             {
@@ -305,6 +318,23 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
         2 => {
             let mut rows = vec![toggle("Audio", "audio.enabled", config.audio.enabled)];
             for (i, track) in config.audio.tracks.iter().enumerate() {
+                if let AudioSource::Microphone { device } = &track.source {
+                    let found = microphones();
+                    let mut options = vec!["Default".to_string()];
+                    options.extend(found.iter().map(|(_, name)| name.clone()));
+                    let index = if device.is_empty() {
+                        Some(0)
+                    } else {
+                        found.iter().position(|(id, _)| id == device).map(|i| i + 1)
+                    };
+                    rows.push(pick(
+                        "Microphone",
+                        &format!("audio.device.{i}"),
+                        &options,
+                        index,
+                        "Unplugged".to_string(),
+                    ));
+                }
                 rows.push(pick(
                     &track.name,
                     &format!("audio.bitrate.{i}"),

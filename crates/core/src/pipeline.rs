@@ -366,7 +366,7 @@ fn start_audio(config: &Config, game: Option<String>) -> Vec<AudioChannel> {
                 .audio
                 .tracks
                 .iter()
-                .filter(|t| matches!(t.source, AudioSource::Microphone))
+                .filter(|t| matches!(t.source, AudioSource::Microphone { .. }))
                 .cloned(),
         )
         .collect(),

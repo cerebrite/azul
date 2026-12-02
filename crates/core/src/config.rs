@@ -47,7 +47,7 @@ impl Default for AudioConfig {
                 AudioTrackConfig {
                     name: "Microphone".into(),
                     bitrate: 128_000,
-                    source: AudioSource::Microphone,
+                    source: AudioSource::Microphone { device: String::new() },
                 },
                 AudioTrackConfig {
                     name: "Music".into(),

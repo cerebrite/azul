@@ -22,7 +22,7 @@ fn main() -> Result<()> {
 
     let source = match which.as_str() {
         "system" => AudioSource::SystemLoopback,
-        "mic" => AudioSource::Microphone,
+        "mic" => AudioSource::Microphone { device: String::new() },
         other if other.starts_with("proc:") => AudioSource::Process {
             executable: other.trim_start_matches("proc:").to_string(),
             exclude: false,

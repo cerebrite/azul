@@ -16,6 +16,7 @@ serde = { workspace = true }
 [dependencies.windows]
 workspace = true
 features = [
+    "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_Media_KernelStreaming",
@@ -27,6 +28,7 @@ features = [
     "Win32_System_Performance",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
 ]
 
 [dependencies.windows-core]
