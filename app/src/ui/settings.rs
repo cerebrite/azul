@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use unravel_audio::AudioSource;
 use unravel_core::config::{
-    AudioTrackConfig, ColorMatrixSetting, ColorRangeSetting, Config, Quality,
+    AudioTrackConfig, CaptureMode, ColorMatrixSetting, ColorRangeSetting, Config, Quality,
 };
 use unravel_nvenc::{Codec, Multipass, Preset, RateControl, Tuning};
 
@@ -133,59 +133,56 @@ fn capture_section(
 
     theme::section(ui, "Capture");
 
-    let current = if config.capture.monitor.is_empty() {
-        "Primary display".to_string()
-    } else {
-        cache
-            .monitors()
-            .iter()
-            .find(|(name, _)| *name == config.capture.monitor)
-            .map(|(_, label)| label.clone())
-            .unwrap_or_else(|| config.capture.monitor.clone())
-    };
-
     ui.horizontal(|ui| {
-        ui.label("Display");
-        egui::ComboBox::from_id_salt("display")
-            .selected_text(current)
-            .width(280.0)
-            .show_ui(ui, |ui| {
-                changed |= ui
-                    .selectable_value(
-                        &mut config.capture.monitor,
-                        String::new(),
-                        "Primary display",
-                    )
-                    .changed();
-                // Cloned so the borrow of `cache` ends before the closure needs
-                // `config` mutably.
-                let monitors: Vec<(String, String)> = cache.monitors().to_vec();
-                for (name, label) in monitors {
-                    changed |= ui
-                        .selectable_value(&mut config.capture.monitor, name, label)
-                        .changed();
-                }
-            });
+        ui.label("Mode");
+        changed |= ui
+            .selectable_value(&mut config.capture.mode, CaptureMode::Screen, "Whole screen")
+            .changed();
+        changed |= ui
+            .selectable_value(&mut config.capture.mode, CaptureMode::Game, "Game")
+            .changed();
     });
+
+    if config.capture.mode == CaptureMode::Screen {
+        let current = if config.capture.monitor.is_empty() {
+            "Primary display".to_string()
+        } else {
+            cache
+                .monitors()
+                .iter()
+                .find(|(name, _)| *name == config.capture.monitor)
+                .map(|(_, label)| label.clone())
+                .unwrap_or_else(|| config.capture.monitor.clone())
+        };
+
+        ui.horizontal(|ui| {
+            ui.label("Display");
+            egui::ComboBox::from_id_salt("display")
+                .selected_text(current)
+                .width(280.0)
+                .show_ui(ui, |ui| {
+                    changed |= ui
+                        .selectable_value(
+                            &mut config.capture.monitor,
+                            String::new(),
+                            "Primary display",
+                        )
+                        .changed();
+                    // Cloned so the borrow of `cache` ends before the closure needs
+                    // `config` mutably.
+                    let monitors: Vec<(String, String)> = cache.monitors().to_vec();
+                    for (name, label) in monitors {
+                        changed |= ui
+                            .selectable_value(&mut config.capture.monitor, name, label)
+                            .changed();
+                    }
+                });
+        });
+    }
 
     if !advanced {
         return changed;
     }
-
-    ui.horizontal(|ui| {
-        ui.label("Capture a window instead");
-        changed |= ui
-            .add(
-                egui::TextEdit::singleline(&mut config.capture.window_title)
-                    .desired_width(240.0)
-                    .hint_text("leave empty for the display"),
-            )
-            .changed();
-    });
-    theme::hint(
-        ui,
-        "Follows the window as it moves, but the capture ends when the window closes.",
-    );
 
     changed |= ui
         .checkbox(
@@ -211,9 +208,9 @@ fn buffer_section(ui: &mut egui::Ui, config: &mut Config, advanced: bool) -> boo
 
     changed |= ui
         .add(
-            egui::Slider::new(&mut config.buffer.clip_secs, 5.0..=600.0)
+            egui::Slider::new(&mut config.buffer.clip_secs, 1.0..=180.0)
                 .text("Seconds before you press")
-                .step_by(5.0),
+                .step_by(1.0),
         )
         .changed();
     changed |= ui

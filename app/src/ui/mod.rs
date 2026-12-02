@@ -69,6 +69,7 @@ pub struct UnravelApp {
     stats: Stats,
     capture_size: Option<(u32, u32, f64)>,
     recording: bool,
+    waiting_for_game: bool,
 
     clips: Vec<ClipEntry>,
     selected_clip: Option<usize>,
@@ -151,6 +152,7 @@ impl UnravelApp {
             stats: Stats::default(),
             capture_size: None,
             recording: false,
+            waiting_for_game: false,
             selected_clip: None,
             last_scan: Instant::now(),
             editor: EditorState::default(),
@@ -222,6 +224,10 @@ impl UnravelApp {
                 match event {
                     Event::Started { width, height, fps } => {
                         self.capture_size = Some((width, height, fps));
+                        self.waiting_for_game = false;
+                    }
+                    Event::WaitingForGame => {
+                        self.waiting_for_game = true;
                     }
                     Event::Stats(stats) => self.stats = stats,
                     Event::ClipSaved(info) => {
@@ -590,7 +596,9 @@ impl UnravelApp {
         panel::divider(ui);
 
         // Recording.
-        let recording_state = if self.recording {
+        let recording_state = if self.waiting_for_game {
+            "Waiting for a game".to_string()
+        } else if self.recording {
             format!(
                 "{}, recording",
                 clips::format_duration(self.stats.recording_secs.unwrap_or(0.0))

@@ -47,6 +47,8 @@ pub struct EditorState {
     fps: f64,
     /// Keyframe times, for drawing where a cut can land.
     keyframes: Vec<f64>,
+    audio_names: Vec<String>,
+    keep_audio: Vec<bool>,
 }
 
 impl Default for EditorState {
@@ -62,6 +64,8 @@ impl Default for EditorState {
             duration: 0.0,
             fps: 60.0,
             keyframes: Vec::new(),
+            audio_names: Vec::new(),
+            keep_audio: Vec::new(),
         }
     }
 }
@@ -96,6 +100,8 @@ impl EditorState {
             .map(|s| format!("{}_edit", s.to_string_lossy()))
             .unwrap_or_else(|| "edit".into());
         self.keyframes = read_keyframes(&clip.path);
+        self.audio_names = unravel_core::trim::audio_tracks(&clip.path).unwrap_or_default();
+        self.keep_audio = vec![true; self.audio_names.len()];
         self.player.open(&clip.path, duration);
     }
 
@@ -497,7 +503,7 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
                         "Choose a different name; the source clip would be overwritten.".into(),
                     );
                 } else {
-                    match unravel_core::trim::export(&clip.path, &output, &exported) {
+                    match unravel_core::trim::export(&clip.path, &output, &exported, &state.keep_audio) {
                         Ok(info) => {
                             outcome = Outcome::Exported(format!(
                                 "Exported {}, {:.2}s, {:.1} MB, copied without re-encoding",
@@ -556,6 +562,10 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
         };
 
         ui.label(egui::RichText::new(summary).small().color(theme::HINT));
+
+        for (name, keep) in state.audio_names.iter().zip(state.keep_audio.iter_mut()) {
+            ui.checkbox(keep, name.as_str());
+        }
     });
 
     outcome
