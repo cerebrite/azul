@@ -128,7 +128,7 @@ impl Player {
 
     pub fn scrub(&mut self, seconds: f64) {
         self.position = seconds.clamp(0.0, self.duration.max(0.0));
-        self.requested = f64::NAN;
+        self.requested = f64::NEG_INFINITY;
         self.request(Request::Scrub(self.position));
     }
 
