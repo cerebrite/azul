@@ -65,6 +65,22 @@ component Timeline inherits Rectangle {
             image-fit: cover;
         }
     }
+    for piece[i] in EditorState.pieces: Rectangle {
+        property <length> top: i == 0 ? 0px : EditorState.pieces[i - 1].end / root.span * root.height;
+        x: 0px;
+        y: self.top;
+        width: 160px;
+        height: max(0px, piece.start / root.span * root.height - self.top);
+        background: Palette.i900.with-alpha(0.55);
+    }
+    Rectangle {
+        property <length> top: EditorState.pieces.length > 0 ? EditorState.pieces[EditorState.pieces.length - 1].end / root.span * root.height : root.height;
+        x: 0px;
+        y: self.top;
+        width: 160px;
+        height: max(0px, root.height - self.top);
+        background: Palette.i900.with-alpha(0.55);
+    }
     for piece in EditorState.pieces: Rectangle {
         if piece.gap-after: Rectangle {
             y: piece.end / root.span * root.height - 2px;

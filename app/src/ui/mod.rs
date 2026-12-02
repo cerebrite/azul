@@ -162,7 +162,6 @@ impl State {
         match event {
             Event::Stats(stats) => {
                 shell.set_recording(stats.recording_secs.is_some());
-                shell.set_replay_on(!stats.buffer_paused);
                 self.stats = stats;
             }
             Event::ClipSaved(info) => {

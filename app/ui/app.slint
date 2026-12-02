@@ -84,11 +84,11 @@ component ClipCard inherits Rectangle {
 
 component HomePage inherits Flickable {
     content-width: self.width;
-    content-height: max(0px, HomeState.sections.length * 263px + 5px);
+    content-height: max(0px, HomeState.sections.length * 244px + 5px);
     interactive: false;
     for section[i] in HomeState.sections: Rectangle {
         x: 48px;
-        y: i * 263px;
+        y: i * 244px;
         width: root.width - 48px;
         height: 220px;
         Text {
@@ -180,7 +180,8 @@ component MainBar inherits MenuBarFrame {
         y: 22px;
         checked: Shell.replay-on;
         toggled => {
-            Shell.set-replay(!Shell.replay-on);
+            Shell.replay-on = !Shell.replay-on;
+            Shell.set-replay(Shell.replay-on);
         }
     }
     MenuSeparator {
