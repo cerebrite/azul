@@ -136,7 +136,19 @@ pub fn trim(source: &Path, output: &Path, start_secs: f64, end_secs: f64) -> Res
     if end_secs <= start_secs {
         bail!("the end of the trim must come after its start");
     }
-    export(source, output, &[Segment::new(start_secs, end_secs)])
+    export(source, output, &[Segment::new(start_secs, end_secs)], &[])
+}
+
+pub fn audio_tracks(source: &Path) -> Result<Vec<String>> {
+    let mut file =
+        File::open(source).with_context(|| format!("could not open {}", source.display()))?;
+    let reader = Mp4Reader::open(&mut file)?;
+    Ok(reader
+        .tracks
+        .iter()
+        .filter(|t| matches!(t.kind, TrackKind::Audio { .. }))
+        .map(|t| t.name.clone())
+        .collect())
 }
 
 /// Writes several ranges of `source` to `output`, joined end to end.
@@ -144,7 +156,12 @@ pub fn trim(source: &Path, output: &Path, start_secs: f64, end_secs: f64) -> Res
 /// Still a copy rather than a re-encode, so the joins land on keyframes: each
 /// segment starts at the keyframe at or before its in-point. Timestamps are
 /// rewritten so the result plays as one continuous clip.
-pub fn export(source: &Path, output: &Path, segments: &[Segment]) -> Result<ClipInfo> {
+pub fn export(
+    source: &Path,
+    output: &Path,
+    segments: &[Segment],
+    keep: &[bool],
+) -> Result<ClipInfo> {
     if segments.is_empty() {
         bail!("nothing selected to export");
     }
@@ -234,7 +251,11 @@ pub fn export(source: &Path, output: &Path, segments: &[Segment]) -> Result<Clip
         written_dts += span;
     }
 
-    for track in &reader.tracks {
+    let audio = reader
+        .tracks
+        .iter()
+        .filter(|t| matches!(t.kind, TrackKind::Audio { .. }));
+    for (index, track) in audio.enumerate() {
         let TrackKind::Audio {
             sample_rate,
             channels,
@@ -243,6 +264,9 @@ pub fn export(source: &Path, output: &Path, segments: &[Segment]) -> Result<Clip
         else {
             continue;
         };
+        if !keep.get(index).copied().unwrap_or(true) {
+            continue;
+        }
         if audio_specific_config.is_empty() {
             log::warn!(
                 "audio track {:?} has no configuration; skipping",
@@ -528,6 +552,21 @@ mod tests {
         let _ = std::fs::remove_file(output);
     }
 
+    #[test]
+    fn dropped_audio_tracks_are_left_out() {
+        let dir = temp_dir();
+        let source = dir.join("drop_source.mp4");
+        let output = dir.join("drop_output.mp4");
+        write_source(&source);
+
+        assert_eq!(audio_tracks(&source).unwrap(), vec!["Desktop".to_string()]);
+        export(&source, &output, &[Segment::new(1.0, 4.0)], &[false]).unwrap();
+        assert!(audio_tracks(&output).unwrap().is_empty());
+
+        let _ = std::fs::remove_file(source);
+        let _ = std::fs::remove_file(output);
+    }
+
     /// Inverting is what turns "cut this bit out" into "keep these bits".
     #[test]
     fn inverting_a_middle_range_keeps_the_outside() {
@@ -559,6 +598,7 @@ mod tests {
             &source,
             &output,
             &[Segment::new(1.0, 2.0), Segment::new(5.0, 7.0)],
+            &[],
         )
         .unwrap();
 
@@ -609,6 +649,7 @@ mod tests {
             &source,
             &output,
             &[Segment::new(1.0, 2.0), Segment::new(5.0, 7.0)],
+            &[],
         )
         .unwrap();
 
