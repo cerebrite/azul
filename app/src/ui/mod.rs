@@ -2,6 +2,7 @@ mod clips;
 mod editor;
 mod home;
 mod keybind;
+mod player;
 mod settings;
 mod toast;
 mod tray;

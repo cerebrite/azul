@@ -1,5 +1,390 @@
+import { Palette, Icons, Shell, MenuBarFrame, MenuButton, MenuSeparator } from "theme.slint";
+
+export struct PieceItem {
+    start: float,
+    end: float,
+    gap-before: bool,
+    gap-after: bool,
+}
+
+export struct ThumbItem {
+    image: image,
+    ready: bool,
+}
+
+export struct LaneItem {
+    track: int,
+    kind: int,
+    muted: bool,
+    peaks: [float],
+}
+
 export global EditorState {
+    in-out property <float> duration;
+    in-out property <float> position;
+    in-out property <string> position-text;
+    in-out property <bool> playing;
+    in-out property <image> frame;
+    in-out property <bool> has-frame;
+    in-out property <bool> can-undo;
+    in-out property <bool> can-redo;
+    in-out property <[PieceItem]> pieces;
+    in-out property <[ThumbItem]> thumbs;
+    in-out property <[LaneItem]> lanes;
+    callback go-home();
+    callback toggle-play();
+    callback cut();
+    callback undo();
+    callback redo();
+    callback post();
+    callback export-clip();
+    callback step(int);
+    callback press(length, length);
+    callback drag(length);
+    callback release();
+    callback toggle-mute(int);
+    callback delete-lane(int);
+}
+
+component Timeline inherits Rectangle {
+    property <float> span: max(EditorState.duration, 0.001);
+    property <length> head: EditorState.position / root.span * root.height;
+    clip: true;
+    border-radius: 8px;
+    for thumb[i] in EditorState.thumbs: Rectangle {
+        y: i * 94px;
+        width: 160px;
+        height: 90px;
+        border-radius: 6px;
+        clip: true;
+        background: @linear-gradient(90deg, Palette.i200 0%, Palette.i300 100%);
+        if thumb.ready: Image {
+            width: parent.width;
+            height: parent.height;
+            source: thumb.image;
+            image-fit: cover;
+        }
+    }
+    for piece in EditorState.pieces: Rectangle {
+        if piece.gap-after: Rectangle {
+            y: piece.end / root.span * root.height - 2px;
+            width: 160px;
+            height: 4px;
+            background: Palette.i50;
+        }
+    }
+    for piece in EditorState.pieces: Rectangle {
+        property <length> y0: piece.start / root.span * root.height + (piece.gap-before ? 2px : 0px);
+        property <length> y1: piece.end / root.span * root.height - (piece.gap-after ? 2px : 0px);
+        y: self.y0;
+        width: 160px;
+        height: self.y1 - self.y0;
+        Rectangle {
+            y: 8px;
+            width: 3px;
+            height: parent.height - 16px;
+            background: #FFFFFF;
+        }
+        Rectangle {
+            x: 157px;
+            y: 8px;
+            width: 3px;
+            height: parent.height - 16px;
+            background: #FFFFFF;
+        }
+        Rectangle {
+            height: 16px;
+            border-radius: 6px;
+            background: #FFFFFF;
+            Rectangle {
+                x: 66px;
+                y: 6px;
+                width: 28px;
+                height: 4px;
+                border-radius: 2px;
+                background: Palette.i300;
+            }
+        }
+        Rectangle {
+            y: parent.height - 16px;
+            height: 16px;
+            border-radius: 6px;
+            background: #FFFFFF;
+            Rectangle {
+                x: 66px;
+                y: 6px;
+                width: 28px;
+                height: 4px;
+                border-radius: 2px;
+                background: Palette.i300;
+            }
+        }
+    }
+    Rectangle {
+        y: root.head - 1.5px;
+        width: 160px;
+        height: 3px;
+        background: Palette.i900;
+    }
+    Rectangle {
+        x: 59px;
+        y: root.head - 10px;
+        width: 42px;
+        height: 20px;
+        border-radius: 10px;
+        background: Palette.i900;
+        Text {
+            text: EditorState.position-text;
+            font-size: 11px;
+            font-weight: 600;
+            color: Palette.i50;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                EditorState.press(self.pressed-y, root.height);
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                EditorState.release();
+            }
+        }
+        moved => {
+            EditorState.drag(self.mouse-y);
+        }
+    }
+}
+
+component Lane inherits Rectangle {
+    in property <LaneItem> lane;
+    property <length> area: root.height - 72px;
+    width: 64px;
+    border-radius: 12px;
+    background: Palette.i100;
+    Text {
+        x: 23px;
+        y: 10px;
+        width: 18px;
+        height: 18px;
+        text: root.lane.kind == 1 ? Icons.microphone : root.lane.kind == 2 ? Icons.music-notes : Icons.monitor;
+        font-family: Icons.regular;
+        font-size: 18px;
+        color: Palette.i900;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 6px;
+        y: 36px;
+        width: 24px;
+        height: 24px;
+        border-radius: 8px;
+        background: root.lane.muted ? Palette.i600 : Palette.i50;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.lane.muted ? Icons.speaker-slash : Icons.speaker-high;
+            font-family: Icons.regular;
+            font-size: 14px;
+            color: root.lane.muted ? Palette.i50 : Palette.i600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                EditorState.toggle-mute(root.lane.track);
+            }
+        }
+    }
+    Rectangle {
+        x: 34px;
+        y: 36px;
+        width: 24px;
+        height: 24px;
+        border-radius: 8px;
+        background: Palette.i50;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: Icons.trash;
+            font-family: Icons.regular;
+            font-size: 14px;
+            color: Palette.i600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                EditorState.delete-lane(root.lane.track);
+            }
+        }
+    }
+    Rectangle {
+        x: 6px;
+        y: 66px;
+        width: 52px;
+        height: root.area;
+        for peak[i] in root.lane.peaks: Rectangle {
+            x: (52px - self.width) / 2;
+            y: i * 8px;
+            width: max(2px, 52px * peak);
+            height: 4px;
+            background: root.lane.muted ? Palette.i300 : Palette.i600;
+        }
+        Rectangle {
+            y: EditorState.position / max(EditorState.duration, 0.001) * root.area - 1.5px;
+            width: 52px;
+            height: 3px;
+            background: Palette.i900;
+        }
+    }
 }
 
 export component EditorPage inherits Rectangle {
+    property <length> lanes-width: EditorState.lanes.length * 72px - (EditorState.lanes.length > 0 ? 8px : 0px);
+    property <length> video-right: EditorState.lanes.length > 0 ? root.width - 48px - root.lanes-width - 16px : root.width - 48px;
+    init => {
+        scope.focus();
+    }
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " ") {
+                EditorState.toggle-play();
+                accept
+            } else if (event.text == Key.LeftArrow) {
+                EditorState.step(-1);
+                accept
+            } else if (event.text == Key.RightArrow) {
+                EditorState.step(1);
+                accept
+            } else {
+                reject
+            }
+        }
+    }
+    MenuBarFrame {
+        width: 427px;
+        x: (parent.width - self.width) / 2;
+        MenuButton {
+            x: 12px;
+            y: 12px;
+            glyph: Icons.house;
+            clicked => {
+                EditorState.go-home();
+                Shell.view = 0;
+            }
+        }
+        MenuSeparator {
+            x: 60px;
+            y: 20px;
+        }
+        MenuButton {
+            x: 69px;
+            y: 12px;
+            glyph: EditorState.playing ? Icons.pause : Icons.play;
+            glyph-font: Icons.fill;
+            clicked => {
+                EditorState.toggle-play();
+            }
+        }
+        MenuButton {
+            x: 117px;
+            y: 12px;
+            glyph: Icons.scissors;
+            clicked => {
+                EditorState.cut();
+            }
+        }
+        MenuButton {
+            x: 165px;
+            y: 12px;
+            glyph: Icons.undo;
+            glyph-color: EditorState.can-undo ? Palette.i600 : Palette.i400;
+            clicked => {
+                EditorState.undo();
+            }
+        }
+        MenuButton {
+            x: 213px;
+            y: 12px;
+            glyph: Icons.redo;
+            glyph-color: EditorState.can-redo ? Palette.i600 : Palette.i400;
+            clicked => {
+                EditorState.redo();
+            }
+        }
+        MenuSeparator {
+            x: 261px;
+            y: 20px;
+        }
+        MenuButton {
+            x: 270px;
+            y: 12px;
+            glyph: Icons.cloud-up;
+            clicked => {
+                EditorState.post();
+            }
+        }
+        MenuButton {
+            x: 318px;
+            y: 12px;
+            glyph: Icons.export;
+            clicked => {
+                EditorState.export-clip();
+            }
+        }
+        MenuSeparator {
+            x: 366px;
+            y: 20px;
+        }
+        MenuButton {
+            x: 375px;
+            y: 12px;
+            glyph: Icons.sign-out;
+            glyph-color: Palette.i700;
+            clicked => {
+                Shell.quit();
+            }
+        }
+    }
+    Timeline {
+        x: 48px;
+        y: 88px;
+        width: 160px;
+        height: root.height - 120px;
+    }
+    Rectangle {
+        x: 224px;
+        y: 88px;
+        width: root.video-right - 224px;
+        height: root.height - 120px;
+        border-radius: 12px;
+        clip: true;
+        background: @linear-gradient(90deg, Palette.i200 0%, Palette.i300 100%);
+        if EditorState.has-frame: Image {
+            width: parent.width;
+            height: parent.height;
+            source: EditorState.frame;
+            image-fit: contain;
+        }
+        TouchArea {
+            clicked => {
+                EditorState.toggle-play();
+            }
+        }
+    }
+    Rectangle {
+        x: root.width - 48px - root.lanes-width;
+        y: 88px;
+        width: root.lanes-width;
+        height: root.height - 120px;
+        for lane[i] in EditorState.lanes: Lane {
+            x: i * 72px;
+            height: parent.height;
+            lane: lane;
+        }
+    }
 }
