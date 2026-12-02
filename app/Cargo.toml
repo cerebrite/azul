@@ -19,14 +19,17 @@ anyhow = { workspace = true }
 log = { workspace = true }
 env_logger = { workspace = true }
 crossbeam-channel = { workspace = true }
-eframe = { version = "0.31", default-features = false, features = [
-    "default_fonts",
-    "glow",
-    "wayland",
-    "x11",
+slint = { version = "=1.18.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "unstable-winit-030",
 ] }
-egui = "0.31"
 tray-icon = "0.19"
+
+[build-dependencies]
+slint-build = "=1.18.1"
 
 # Stamps the icon and version onto the executable itself, so it is recognisable
 # in Explorer and the task manager rather than showing the default blank.
@@ -37,6 +40,7 @@ winresource = "0.1"
 workspace = true
 features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ]

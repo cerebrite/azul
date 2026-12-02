@@ -1,0 +1,122 @@
+import "../assets/Phosphor.ttf";
+import "../assets/Phosphor-Fill.ttf";
+
+export global Palette {
+    out property <color> i50: #F4F7FF;
+    out property <color> i100: #E4EBFE;
+    out property <color> i200: #C9D6FE;
+    out property <color> i300: #A5BBFF;
+    out property <color> i400: #7E9AFF;
+    out property <color> i500: #5B78FA;
+    out property <color> i600: #3A4FD1;
+    out property <color> i700: #3245AC;
+    out property <color> i800: #202E84;
+    out property <color> i900: #10175F;
+}
+
+export global Icons {
+    out property <string> regular: "Phosphor";
+    out property <string> fill: "Phosphor-Fill";
+    out property <string> house: "\u{e2c2}";
+    out property <string> gear: "\u{e270}";
+    out property <string> sign-out: "\u{e42a}";
+    out property <string> download: "\u{e20c}";
+    out property <string> record: "\u{e3ee}";
+    out property <string> stop: "\u{e46c}";
+    out property <string> folder-open: "\u{e256}";
+    out property <string> play: "\u{e3d0}";
+    out property <string> pause: "\u{e39e}";
+    out property <string> scissors: "\u{eae0}";
+    out property <string> undo: "\u{e038}";
+    out property <string> redo: "\u{e036}";
+    out property <string> cloud-up: "\u{e1ae}";
+    out property <string> export: "\u{eaf0}";
+    out property <string> monitor: "\u{e32e}";
+    out property <string> microphone: "\u{e326}";
+    out property <string> music-notes: "\u{e340}";
+    out property <string> speaker-high: "\u{e44a}";
+    out property <string> speaker-slash: "\u{e45a}";
+    out property <string> trash: "\u{e4a6}";
+    out property <string> caret-down: "\u{e136}";
+}
+
+export global Shell {
+    in-out property <int> view: 0;
+    in-out property <bool> recording;
+    in-out property <bool> replay-on: true;
+    in-out property <bool> capturing-key;
+    callback save-clip();
+    callback toggle-recording();
+    callback open-folder();
+    callback set-replay(bool);
+    callback quit();
+    callback hide-window();
+    callback drag-window();
+}
+
+export component MenuBarFrame inherits Rectangle {
+    height: 64px;
+    background: Palette.i100;
+    border-bottom-left-radius: 18px;
+    border-bottom-right-radius: 18px;
+    @children
+}
+
+export component MenuButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> glyph-font: Icons.regular;
+    in property <color> glyph-color: Palette.i600;
+    in property <bool> active;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: root.active || touch.has-hover ? Palette.i50 : transparent;
+    Text {
+        x: 10px;
+        y: 10px;
+        width: 20px;
+        height: 20px;
+        text: root.glyph;
+        font-family: root.glyph-font;
+        font-size: 20px;
+        color: root.glyph-color;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component MenuSeparator inherits Rectangle {
+    width: 1px;
+    height: 24px;
+    background: Palette.i200;
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    callback toggled();
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.checked ? Palette.i600 : Palette.i200;
+    Rectangle {
+        y: 3px;
+        x: root.checked ? 17px : 3px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Palette.i50;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled();
+        }
+    }
+}

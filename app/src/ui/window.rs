@@ -1,136 +1,94 @@
-//! Hiding and restoring the window.
-//!
-//! Genuinely hiding a window stops it being redrawn, and with it everything the
-//! interface thread does: reading hotkeys, reading the tray menu, and drawing
-//! the on-screen notification. All of those matter most while the window is
-//! away, so hiding it that way breaks exactly the wrong things.
-//!
-//! Instead the window is parked off-screen and taken out of the taskbar and
-//! Alt-Tab. It is invisible and unreachable by every route a user has, but it
-//! is still a live window, so the loop keeps running and a clip saved by hotkey
-//! can still raise its notification.
-
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, TRUE};
-use windows::Win32::System::Threading::GetCurrentProcessId;
+use slint::winit_030::winit;
+use slint::winit_030::WinitWindowAccessor;
+use winit::platform::windows::WindowExtWindows;
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::Win32::Foundation::{COLORREF, HWND};
+use windows::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId,
-    IsWindowVisible, SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-    HWND_TOP, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
-    SW_SHOW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
+    LWA_ALPHA, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
-/// Far enough outside any plausible desktop that the window cannot be seen,
-/// while still being a position Windows accepts.
-const PARKED: (i32, i32) = (-32000, -32000);
-
-/// Finds this process's main window by walking the top-level windows.
-///
-/// The handle is looked up rather than plumbed through from eframe, which does
-/// not expose it in a form that outlives a frame.
-///
-/// "First window of the right process" is not enough: the tray icon and the
-/// windowing layer both create their own top-level windows, and one of those
-/// comes first. The largest visible one is the real window.
-pub fn find_main_window() -> Option<HWND> {
-    let mut best = Candidate::default();
-
-    // SAFETY: the callback matches the signature EnumWindows expects, and
-    // `best` outlives the call.
-    unsafe {
-        let _ = EnumWindows(
-            Some(enum_proc),
-            LPARAM(&mut best as *mut Candidate as isize),
-        );
+fn handle(window: &winit::window::Window) -> HWND {
+    match window.window_handle().unwrap().as_raw() {
+        RawWindowHandle::Win32(handle) => HWND(handle.hwnd.get() as *mut _),
+        _ => unreachable!(),
     }
-
-    best.hwnd
 }
 
-#[derive(Default)]
-struct Candidate {
-    hwnd: Option<HWND>,
-    area: i64,
+pub fn hwnd(window: &slint::Window) -> Option<HWND> {
+    window.with_winit_window(handle)
 }
 
-unsafe extern "system" fn enum_proc(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
-    // SAFETY: `data` is the pointer handed to EnumWindows above.
-    let best = unsafe { &mut *(data.0 as *mut Candidate) };
-
-    let mut pid = 0u32;
-    // SAFETY: `hwnd` comes from the enumerator and `pid` is a valid out pointer.
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    // SAFETY: no arguments.
-    if pid != unsafe { GetCurrentProcessId() } {
-        return TRUE;
-    }
-
-    // SAFETY: `hwnd` is live for the duration of the callback.
-    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
-        return TRUE;
-    }
-
-    let mut rect = RECT::default();
-    // SAFETY: valid out pointer for a live window.
-    if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
-        return TRUE;
-    }
-
-    let area = (rect.right - rect.left) as i64 * (rect.bottom - rect.top) as i64;
-    if area > best.area {
-        best.area = area;
-        best.hwnd = Some(hwnd);
-    }
-
-    TRUE
-}
-
-pub const SIZE: (i32, i32) = (1120, 720);
-
-pub fn is_foreground(hwnd: HWND) -> bool {
-    unsafe { GetForegroundWindow() == hwnd }
-}
-
-/// Size of the primary display.
 pub fn screen_size() -> (i32, i32) {
-    // SAFETY: no arguments, and both metrics always exist.
     unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
 }
 
-pub fn hide(hwnd: HWND) -> (i32, i32) {
-    let mut rect = RECT::default();
-    unsafe {
-        let _ = GetWindowRect(hwnd, &mut rect);
-        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        let hidden = (style & !WS_EX_APPWINDOW.0) | WS_EX_TOOLWINDOW.0;
-        SetWindowLongW(hwnd, GWL_EXSTYLE, hidden as i32);
-
-        let _ = SetWindowPos(
-            hwnd,
-            Some(HWND_TOP),
-            PARKED.0,
-            PARKED.1,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-    }
-    (rect.left, rect.top)
+pub fn is_foreground(window: &slint::Window) -> bool {
+    hwnd(window).is_some_and(|hwnd| unsafe { GetForegroundWindow() == hwnd })
 }
 
-pub fn restore(hwnd: HWND, at: (i32, i32)) {
+pub fn foreground(window: &slint::Window) {
+    if let Some(hwnd) = hwnd(window) {
+        unsafe {
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+pub fn drag(window: &slint::Window) {
+    window.with_winit_window(|window| window.drag_window());
+}
+
+fn round(hwnd: HWND) {
+    let preference = DWMWCP_ROUND;
     unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &preference as *const DWM_WINDOW_CORNER_PREFERENCE as *const _,
+            size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+        );
+    }
+}
+
+pub fn prepare_main(window: &slint::Window) {
+    window.with_winit_window(|window| {
+        window.set_skip_taskbar(true);
+        round(handle(window));
+    });
+}
+
+pub fn prepare_toast(window: &slint::Window) {
+    let hwnd = hwnd(window).unwrap();
+    round(hwnd);
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let toast = WS_EX_TRANSPARENT.0
+            | WS_EX_LAYERED.0
+            | WS_EX_NOACTIVATE.0
+            | WS_EX_TOPMOST.0
+            | WS_EX_TOOLWINDOW.0;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | toast as isize);
         let _ = SetWindowPos(
             hwnd,
-            Some(HWND_TOP),
-            at.0,
-            at.1,
+            Some(HWND_TOPMOST),
             0,
             0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
-        let _ = ShowWindow(hwnd, SW_RESTORE);
-        let _ = ShowWindow(hwnd, SW_SHOW);
-        let _ = SetForegroundWindow(hwnd);
+    }
+    set_alpha(hwnd, 0);
+}
+
+pub fn set_alpha(hwnd: HWND, alpha: u8) {
+    unsafe {
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
     }
 }

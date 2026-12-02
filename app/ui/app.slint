@@ -1,0 +1,237 @@
+import { Palette, Icons, Shell, MenuBarFrame, MenuButton, MenuSeparator, Toggle } from "theme.slint";
+import { SettingsPage } from "settings.slint";
+import { EditorPage } from "editor.slint";
+
+export { Shell } from "theme.slint";
+export { ToastWindow } from "toast.slint";
+export { SettingsState } from "settings.slint";
+export { EditorState } from "editor.slint";
+
+export struct ClipItem {
+    path: string,
+    date: string,
+    duration: string,
+    thumb: image,
+    has-thumb: bool,
+}
+
+export struct ClipSection {
+    name: string,
+    clips: [ClipItem],
+}
+
+export global HomeState {
+    in-out property <[ClipSection]> sections;
+    callback open-clip(string);
+}
+
+component ClipCard inherits Rectangle {
+    in property <ClipItem> item;
+    callback clicked();
+    width: 288px;
+    height: 188px;
+    Rectangle {
+        width: 288px;
+        height: 162px;
+        border-radius: 10px;
+        clip: true;
+        background: @linear-gradient(90deg, Palette.i200 0%, Palette.i300 100%);
+        if root.item.has-thumb: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.thumb;
+            image-fit: cover;
+        }
+        Rectangle {
+            x: parent.width - self.width - 8px;
+            y: parent.height - self.height - 8px;
+            width: label.preferred-width + 12px;
+            height: label.preferred-height + 4px;
+            border-radius: 6px;
+            background: Palette.i900;
+            label := Text {
+                x: 6px;
+                y: 2px;
+                text: root.item.duration;
+                font-size: 12px;
+                font-weight: 600;
+                color: Palette.i50;
+            }
+        }
+        Rectangle {
+            visible: touch.has-hover;
+            border-width: 2px;
+            border-color: Palette.i500;
+            border-radius: 10px;
+        }
+    }
+    Text {
+        y: 170px;
+        text: root.item.date;
+        font-size: 13px;
+        color: Palette.i700;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component HomePage inherits Flickable {
+    content-width: self.width;
+    content-height: max(0px, HomeState.sections.length * 263px + 5px);
+    interactive: false;
+    for section[i] in HomeState.sections: Rectangle {
+        x: 48px;
+        y: i * 263px;
+        width: root.width - 48px;
+        height: 220px;
+        Text {
+            height: 20px;
+            text: section.name;
+            font-size: 15px;
+            font-weight: 600;
+            color: Palette.i900;
+            vertical-alignment: center;
+        }
+        Flickable {
+            y: 32px;
+            width: parent.width;
+            height: 188px;
+            content-width: max(0px, section.clips.length * 304px + 32px);
+            interactive: false;
+            for entry[j] in section.clips: ClipCard {
+                x: j * 304px;
+                item: entry;
+                clicked => {
+                    HomeState.open-clip(entry.path);
+                }
+            }
+        }
+    }
+}
+
+component MainBar inherits MenuBarFrame {
+    width: 373px;
+    MenuButton {
+        x: 12px;
+        y: 12px;
+        glyph: Icons.house;
+        active: Shell.view == 0;
+        glyph-color: Shell.view == 0 ? Palette.i600 : Palette.i400;
+        clicked => {
+            Shell.view = 0;
+        }
+    }
+    MenuButton {
+        x: 60px;
+        y: 12px;
+        glyph: Icons.gear;
+        active: Shell.view == 1;
+        glyph-color: Shell.view == 1 ? Palette.i600 : Palette.i400;
+        clicked => {
+            Shell.view = 1;
+        }
+    }
+    MenuSeparator {
+        x: 108px;
+        y: 20px;
+    }
+    MenuButton {
+        x: 117px;
+        y: 12px;
+        glyph: Icons.download;
+        clicked => {
+            Shell.save-clip();
+        }
+    }
+    MenuButton {
+        x: 165px;
+        y: 12px;
+        glyph: Shell.recording ? Icons.stop : Icons.record;
+        clicked => {
+            Shell.toggle-recording();
+        }
+    }
+    MenuSeparator {
+        x: 213px;
+        y: 20px;
+    }
+    MenuButton {
+        x: 222px;
+        y: 12px;
+        glyph: Icons.folder-open;
+        glyph-color: Palette.i700;
+        clicked => {
+            Shell.open-folder();
+        }
+    }
+    Toggle {
+        x: 270px;
+        y: 22px;
+        checked: Shell.replay-on;
+        toggled => {
+            Shell.set-replay(!Shell.replay-on);
+        }
+    }
+    MenuSeparator {
+        x: 312px;
+        y: 20px;
+    }
+    MenuButton {
+        x: 321px;
+        y: 12px;
+        glyph: Icons.sign-out;
+        glyph-color: Palette.i700;
+        clicked => {
+            Shell.quit();
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    no-frame: true;
+    title: "unravel";
+    background: Palette.i50;
+    preferred-width: 1536px;
+    preferred-height: 720px;
+    forward-focus: scope;
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && !Shell.capturing-key) {
+                Shell.hide-window();
+                accept
+            } else {
+                reject
+            }
+        }
+        TouchArea {
+            y: 0px;
+            height: 64px;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    Shell.drag-window();
+                }
+            }
+        }
+        if Shell.view == 0: HomePage {
+            y: 88px;
+            width: parent.width;
+            height: parent.height - 88px;
+        }
+        if Shell.view == 1: SettingsPage {
+        }
+        if Shell.view == 2: EditorPage {
+        }
+        if Shell.view != 2: MainBar {
+            x: (parent.width - self.width) / 2;
+        }
+        Rectangle {
+            border-width: 1px;
+            border-color: Palette.i200;
+            border-radius: 12px;
+        }
+    }
+}

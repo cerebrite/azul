@@ -1,23 +1,9 @@
-//! The notification-area icon.
-//!
-//! Closing the window hides it rather than quitting, because the whole point of
-//! a replay buffer is that it is running when something worth keeping happens.
-//! Quitting is deliberate, from the tray menu.
-//!
-//! Tray events are forwarded off a dedicated thread rather than polled from the
-//! interface. A hidden window is not redrawn, so polling would mean the menu
-//! did nothing at exactly the times it matters most, the forwarding thread
-//! wakes the event loop instead.
-
 use std::thread;
 
 use anyhow::{Context, Result};
-use crossbeam_channel::{unbounded, Receiver, Sender};
-use eframe::egui;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-/// What the user picked in the notification area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
     Show,
@@ -27,14 +13,18 @@ pub enum TrayCommand {
 }
 
 pub struct Tray {
-    // Dropping the icon removes it from the notification area, so it is kept
-    // alive for the life of the application even though nothing reads it.
     _icon: TrayIcon,
-    events: Receiver<TrayCommand>,
+}
+
+struct MenuIds {
+    show: MenuId,
+    save: MenuId,
+    record: MenuId,
+    quit: MenuId,
 }
 
 impl Tray {
-    pub fn new(ctx: egui::Context) -> Result<Self> {
+    pub fn new() -> Result<Self> {
         let menu = Menu::new();
 
         let show = MenuItem::new("Open unravel", true, None);
@@ -64,33 +54,17 @@ impl Tray {
             .build()
             .context("could not create the tray icon")?;
 
-        let (sender, events) = unbounded();
-        spawn_forwarder(ctx, ids, sender)?;
+        spawn_forwarders(ids)?;
 
-        Ok(Self {
-            _icon: icon,
-            events,
-        })
-    }
-
-    /// Commands received since the last call.
-    pub fn poll(&self) -> Vec<TrayCommand> {
-        self.events.try_iter().collect()
+        Ok(Self { _icon: icon })
     }
 }
 
-struct MenuIds {
-    show: tray_icon::menu::MenuId,
-    save: tray_icon::menu::MenuId,
-    record: tray_icon::menu::MenuId,
-    quit: tray_icon::menu::MenuId,
+fn dispatch(command: TrayCommand) -> bool {
+    slint::invoke_from_event_loop(move || super::with_state(|state| state.on_tray(command))).is_ok()
 }
 
-/// Blocks on the tray's global channels and forwards what arrives, waking the
-/// interface each time so a hidden window still reacts.
-fn spawn_forwarder(ctx: egui::Context, ids: MenuIds, sender: Sender<TrayCommand>) -> Result<()> {
-    let menu_ctx = ctx.clone();
-    let menu_sender = sender.clone();
+fn spawn_forwarders(ids: MenuIds) -> Result<()> {
     thread::Builder::new()
         .name("unravel-tray-menu".into())
         .spawn(move || {
@@ -107,11 +81,9 @@ fn spawn_forwarder(ctx: egui::Context, ids: MenuIds, sender: Sender<TrayCommand>
                 } else {
                     continue;
                 };
-
-                if menu_sender.send(command).is_err() {
+                if !dispatch(command) {
                     break;
                 }
-                menu_ctx.request_repaint();
             }
         })?;
 
@@ -119,13 +91,10 @@ fn spawn_forwarder(ctx: egui::Context, ids: MenuIds, sender: Sender<TrayCommand>
         .name("unravel-tray-icon".into())
         .spawn(move || {
             while let Ok(event) = TrayIconEvent::receiver().recv() {
-                // Double-clicking the icon is the conventional way to bring an
-                // application back from the notification area.
                 if let TrayIconEvent::DoubleClick { .. } = event {
-                    if sender.send(TrayCommand::Show).is_err() {
+                    if !dispatch(TrayCommand::Show) {
                         break;
                     }
-                    ctx.request_repaint();
                 }
             }
         })?;
@@ -133,11 +102,6 @@ fn spawn_forwarder(ctx: egui::Context, ids: MenuIds, sender: Sender<TrayCommand>
     Ok(())
 }
 
-/// Draws the icon rather than shipping an image file, so the executable stays a
-/// single self-contained binary.
-///
-/// The same shape the installer and the executable carry, from the same code,
-/// so they cannot drift apart. See [`crate::mark`].
 fn build_icon() -> Result<Icon> {
     const SIZE: u32 = 32;
     Icon::from_rgba(crate::mark::draw(SIZE), SIZE, SIZE)
