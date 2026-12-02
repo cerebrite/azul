@@ -8,14 +8,14 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffe
 use unravel_core::FrameDecoder;
 
 use super::clips::ClipEntry;
-use super::{editor, with_state, AppWindow, ClipItem, ClipSection, HomeState, Shell, State};
+use super::{editor, with_state, AppWindow, ClipItem, HomeState, Shell, State};
 
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
 pub struct Home {
-    pub sections: Rc<VecModel<ClipSection>>,
+    pub clips: Rc<VecModel<ClipItem>>,
     cache: HashMap<PathBuf, Image>,
     pending: HashSet<PathBuf>,
     queue: Sender<PathBuf>,
@@ -39,7 +39,7 @@ impl Home {
             })
             .unwrap();
         Self {
-            sections: Rc::new(VecModel::default()),
+            clips: Rc::new(VecModel::default()),
             cache: HashMap::new(),
             pending: HashSet::new(),
             queue,
@@ -50,36 +50,23 @@ impl Home {
         let present: HashSet<&PathBuf> = clips.iter().map(|clip| &clip.path).collect();
         self.cache.retain(|path, _| present.contains(path));
 
-        let mut sections: Vec<(String, Vec<ClipItem>)> = Vec::new();
+        let mut items = Vec::new();
         for clip in clips {
             let stem = clip.name.strip_suffix(".mp4").unwrap_or(&clip.name);
-            let (name, date) = parse(stem);
+            let (_, date) = parse(stem);
             let thumb = self.cache.get(&clip.path);
             if thumb.is_none() && self.pending.insert(clip.path.clone()) {
                 self.queue.send(clip.path.clone()).unwrap();
             }
-            let item = ClipItem {
+            items.push(ClipItem {
                 path: clip.path.to_string_lossy().as_ref().into(),
                 date: date.into(),
                 duration: clip.duration_text().into(),
                 thumb: thumb.cloned().unwrap_or_default(),
                 has_thumb: thumb.is_some(),
-            };
-            match sections.iter_mut().find(|(existing, _)| *existing == name) {
-                Some((_, items)) => items.push(item),
-                None => sections.push((name, vec![item])),
-            }
+            });
         }
-
-        self.sections.set_vec(
-            sections
-                .into_iter()
-                .map(|(name, items)| ClipSection {
-                    name: name.into(),
-                    clips: ModelRc::new(VecModel::from(items)),
-                })
-                .collect::<Vec<_>>(),
-        );
+        self.clips.set_vec(items);
     }
 
     fn thumb_ready(&mut self, path: PathBuf, pixels: Option<SharedPixelBuffer<Rgba8Pixel>>) {
@@ -89,14 +76,12 @@ impl Home {
         };
         let image = Image::from_rgba8(pixels);
         let key = path.to_string_lossy();
-        for section in self.sections.iter() {
-            for row in 0..section.clips.row_count() {
-                let mut item = section.clips.row_data(row).unwrap();
-                if item.path == key.as_ref() {
-                    item.thumb = image.clone();
-                    item.has_thumb = true;
-                    section.clips.set_row_data(row, item);
-                }
+        for row in 0..self.clips.row_count() {
+            let mut item = self.clips.row_data(row).unwrap();
+            if item.path == key.as_ref() {
+                item.thumb = image.clone();
+                item.has_thumb = true;
+                self.clips.set_row_data(row, item);
             }
         }
         self.cache.insert(path, image);
@@ -105,7 +90,7 @@ impl Home {
 
 pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
     let home = window.global::<HomeState>();
-    home.set_sections(ModelRc::from(state.borrow().home.sections.clone()));
+    home.set_clips(ModelRc::from(state.borrow().home.clips.clone()));
     let weak = window.as_weak();
     home.on_open_clip(move |path| {
         let window = weak.unwrap();

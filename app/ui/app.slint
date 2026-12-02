@@ -15,13 +15,8 @@ export struct ClipItem {
     has-thumb: bool,
 }
 
-export struct ClipSection {
-    name: string,
-    clips: [ClipItem],
-}
-
 export global HomeState {
-    in-out property <[ClipSection]> sections;
+    in-out property <[ClipItem]> clips;
     callback open-clip(string);
 }
 
@@ -84,38 +79,14 @@ component ClipCard inherits Rectangle {
 
 component HomePage inherits Flickable {
     content-width: self.width;
-    content-height: max(0px, HomeState.sections.length * 244px + 5px);
+    content-height: max(0px, ceil(HomeState.clips.length / 4) * 212px);
     interactive: false;
-    for section[i] in HomeState.sections: Rectangle {
-        x: 48px;
-        y: i * 244px;
-        width: root.width - 48px;
-        height: 220px;
-        Text {
-            x: 0px;
-            y: 0px;
-            height: 20px;
-            text: section.name;
-            font-size: 15px;
-            font-weight: 600;
-            color: Palette.i900;
-            vertical-alignment: center;
-        }
-        Flickable {
-            x: 0px;
-            y: 32px;
-            width: parent.width;
-            height: 188px;
-            content-width: max(0px, section.clips.length * 304px + 32px);
-            interactive: false;
-            for entry[j] in section.clips: ClipCard {
-                x: j * 304px;
-                y: 0px;
-                item: entry;
-                clicked => {
-                    HomeState.open-clip(entry.path);
-                }
-            }
+    for entry[i] in HomeState.clips: ClipCard {
+        x: (root.width - 1200px) / 2 + mod(i, 4) * 304px;
+        y: floor(i / 4) * 212px;
+        item: entry;
+        clicked => {
+            HomeState.open-clip(entry.path);
         }
     }
 }
