@@ -10,6 +10,7 @@ const QUEUE_DEPTH: usize = 3;
 
 enum Request {
     Seek(f64),
+    Scrub(f64),
     Play,
     Pause,
     Close,
@@ -125,6 +126,12 @@ impl Player {
         }
     }
 
+    pub fn scrub(&mut self, seconds: f64) {
+        self.position = seconds.clamp(0.0, self.duration.max(0.0));
+        self.requested = f64::NAN;
+        self.request(Request::Scrub(self.position));
+    }
+
     pub fn step(&mut self, frames: f64, fps: f64) {
         self.pause();
         self.seek(self.position + frames / fps.max(1.0));
@@ -207,8 +214,13 @@ fn deliver(frames: &Sender<Message>, message: Message) -> bool {
     sent
 }
 
-fn answer(decoder: &mut FrameDecoder, at: f64) -> Message {
-    match decoder.frame_at(at) {
+fn answer(decoder: &mut FrameDecoder, at: f64, exact: bool) -> Message {
+    let frame = if exact {
+        decoder.frame_at(at)
+    } else {
+        decoder.keyframe_at(at)
+    };
+    match frame {
         Ok(frame) => to_message(frame),
         Err(_) => Message::Failed,
     }
@@ -226,7 +238,8 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
         let mut seek_to = None;
         loop {
             match requests.try_recv() {
-                Ok(Request::Seek(at)) => seek_to = Some(at),
+                Ok(Request::Seek(at)) => seek_to = Some((at, true)),
+                Ok(Request::Scrub(at)) => seek_to = Some((at, false)),
                 Ok(Request::Play) => playing = true,
                 Ok(Request::Pause) => playing = false,
                 Ok(Request::Close) => return,
@@ -235,8 +248,8 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
             }
         }
 
-        if let Some(at) = seek_to {
-            if !deliver(&frames, answer(&mut decoder, at)) {
+        if let Some((at, exact)) = seek_to {
+            if !deliver(&frames, answer(&mut decoder, at, exact)) {
                 return;
             }
             continue;
@@ -245,7 +258,12 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
         if !playing {
             match requests.recv() {
                 Ok(Request::Seek(at)) => {
-                    if !deliver(&frames, answer(&mut decoder, at)) {
+                    if !deliver(&frames, answer(&mut decoder, at, true)) {
+                        return;
+                    }
+                }
+                Ok(Request::Scrub(at)) => {
+                    if !deliver(&frames, answer(&mut decoder, at, false)) {
                         return;
                     }
                 }

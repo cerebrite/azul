@@ -345,7 +345,7 @@ impl Editor {
         let seconds = |px: f32| (px / self.height) as f64 * self.duration;
         match self.drag {
             Some(Drag::Scrub) => {
-                self.player.seek(seconds(y));
+                self.player.scrub(seconds(y));
                 self.show_position();
             }
             Some(Drag::Handle {
@@ -485,7 +485,14 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
     g.on_step(|direction| with_editor(|editor| editor.step(direction)));
     g.on_press(|y, height| with_editor(|editor| editor.press(y, height)));
     g.on_drag(|y| with_editor(|editor| editor.drag_to(y)));
-    g.on_release(|| with_editor(|editor| editor.drag = None));
+    g.on_release(|| {
+        with_editor(|editor| {
+            if matches!(editor.drag.take(), Some(Drag::Scrub)) {
+                let at = editor.player.position();
+                editor.player.seek(at);
+            }
+        })
+    });
     g.on_toggle_mute(|track| with_editor(|editor| editor.toggle_mute(track as usize)));
     g.on_delete_lane(|track| with_editor(|editor| editor.delete_lane(track as usize)));
 }

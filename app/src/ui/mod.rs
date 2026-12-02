@@ -125,9 +125,13 @@ impl State {
         if let Some(mut recorder) = self.recorder.take() {
             recorder.stop();
         }
-        self.hotkeys = None;
-        self.tray = None;
-        std::process::exit(0);
+        unsafe {
+            let _ = windows::Win32::System::Threading::TerminateProcess(
+                windows::Win32::System::Threading::GetCurrentProcess(),
+                0,
+            );
+        }
+        unreachable!()
     }
 
     fn toggle_window(&mut self) {

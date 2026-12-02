@@ -272,6 +272,12 @@ impl FrameDecoder {
         last.context("no frame could be decoded at that position")
     }
 
+    pub fn keyframe_at(&mut self, seconds: f64) -> Result<PreviewFrame> {
+        self.seek(seconds)?;
+        self.read_next()?
+            .context("no frame could be decoded at that position")
+    }
+
     fn seek(&mut self, seconds: f64) -> Result<()> {
         let position = (seconds.max(0.0) * 10_000_000.0) as i64;
 
