@@ -10,7 +10,7 @@ use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, Text
 /// Deepest surface, behind everything.
 const BACKDROP: Color32 = Color32::from_rgb(0x0D, 0x0E, 0x12);
 /// Panels and the central area.
-const SURFACE: Color32 = Color32::from_rgb(0x11, 0x12, 0x18);
+pub const SURFACE: Color32 = Color32::from_rgb(0x11, 0x12, 0x18);
 /// Controls at rest.
 pub const CONTROL: Color32 = Color32::from_rgb(0x18, 0x1A, 0x22);
 /// Controls under the pointer.
@@ -25,7 +25,7 @@ const TEXT: Color32 = Color32::from_rgb(0xF4, 0xF7, 0xFF);
 /// colour, because it carries the explanations next to each setting.
 const TEXT_DIM: Color32 = Color32::from_rgb(0x91, 0x96, 0xAA);
 
-const ACCENT: Color32 = Color32::from_rgb(0x5B, 0x78, 0xFA);
+pub const ACCENT: Color32 = Color32::from_rgb(0x5B, 0x78, 0xFA);
 const ACCENT_DIM: Color32 = Color32::from_rgb(0x3A, 0x4F, 0xD1);
 /// Fill for a control that is armed and waiting for input.
 pub const ACCENT_FILL: Color32 = ACCENT_DIM;

@@ -8,94 +8,6 @@ use eframe::egui;
 
 use super::theme;
 
-/// Draws one row: an icon, a title, the current state underneath, and an
-/// optional control on the right.
-///
-/// Returns the response for the row itself so the caller can treat the whole
-/// strip as a click target.
-pub fn row(
-    ui: &mut egui::Ui,
-    icon: Icon,
-    title: &str,
-    subtitle: &str,
-    trailing: Trailing,
-) -> egui::Response {
-    let height = 58.0;
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
-
-    let hovered = response.hovered();
-    if hovered {
-        ui.painter()
-            .rect_filled(rect, egui::CornerRadius::ZERO, theme::ROW_HOVER);
-    }
-
-    let painter = ui.painter();
-    let icon_centre = egui::pos2(rect.min.x + 26.0, rect.center().y);
-    draw_icon(painter, icon, icon_centre, theme::TEXT_PRIMARY);
-
-    let text_left = rect.min.x + 54.0;
-    painter.text(
-        egui::pos2(text_left, rect.center().y - 10.0),
-        egui::Align2::LEFT_CENTER,
-        title,
-        egui::FontId::new(15.0, egui::FontFamily::Proportional),
-        theme::TEXT_PRIMARY,
-    );
-    painter.text(
-        egui::pos2(text_left, rect.center().y + 11.0),
-        egui::Align2::LEFT_CENTER,
-        subtitle,
-        egui::FontId::new(12.5, egui::FontFamily::Proportional),
-        theme::TEXT_SECONDARY,
-    );
-
-    match trailing {
-        Trailing::None => {}
-        Trailing::Chevron => {
-            draw_chevron(painter, egui::pos2(rect.max.x - 22.0, rect.center().y));
-        }
-        Trailing::State { text, on } => {
-            let colour = if on {
-                theme::GOOD
-            } else {
-                theme::TEXT_SECONDARY
-            };
-            painter.text(
-                egui::pos2(rect.max.x - 20.0, rect.center().y),
-                egui::Align2::RIGHT_CENTER,
-                text,
-                egui::FontId::new(14.0, egui::FontFamily::Proportional),
-                colour,
-            );
-        }
-    }
-
-    response
-}
-
-pub enum Trailing<'a> {
-    None,
-    Chevron,
-    State { text: &'a str, on: bool },
-}
-
-/// A separator between groups of rows.
-pub fn divider(ui: &mut egui::Ui) {
-    ui.add_space(6.0);
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-    ui.painter().rect_filled(
-        egui::Rect::from_min_size(
-            egui::pos2(rect.min.x, rect.min.y),
-            egui::vec2(rect.width(), 1.0),
-        ),
-        egui::CornerRadius::ZERO,
-        theme::DIVIDER,
-    );
-    ui.add_space(6.0);
-}
-
 /// The icons used down the left of the list.
 ///
 /// Drawn rather than loaded so the binary stays self-contained and the icons
@@ -343,6 +255,54 @@ pub fn icon_button_enabled(
         response.flags -= egui::response::Flags::CLICKED;
         response
     }
+}
+
+fn tab(
+    ui: &mut egui::Ui,
+    tooltip: &str,
+    colour: egui::Color32,
+    draw: impl FnOnce(&egui::Painter, egui::Pos2, egui::Color32),
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::ZERO, theme::CONTROL_HOVER);
+    }
+    draw(ui.painter(), rect.center(), colour);
+    response.on_hover_text(tooltip)
+}
+
+pub fn tab_icon(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    tooltip: &str,
+    colour: egui::Color32,
+) -> egui::Response {
+    tab(ui, tooltip, colour, |painter, centre, colour| {
+        draw_icon(painter, icon, centre, colour)
+    })
+}
+
+pub fn tab_symbol(
+    ui: &mut egui::Ui,
+    symbol: Symbol,
+    tooltip: &str,
+    colour: egui::Color32,
+) -> egui::Response {
+    tab(ui, tooltip, colour, |painter, centre, colour| {
+        draw_symbol(painter, symbol, centre, colour)
+    })
+}
+
+pub fn tab_divider(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 44.0), egui::Sense::hover());
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.center().x, rect.min.y + 12.0),
+            egui::pos2(rect.center().x, rect.max.y - 12.0),
+        ],
+        egui::Stroke::new(1.0, theme::DIVIDER),
+    );
 }
 
 /// A borderless icon button, for a window control that should not look like a
@@ -607,22 +567,4 @@ fn draw_symbol(painter: &egui::Painter, symbol: Symbol, centre: egui::Pos2, colo
             bar(painter, centre.x + 5.0, 7.0);
         }
     }
-}
-
-fn draw_chevron(painter: &egui::Painter, centre: egui::Pos2) {
-    let stroke = egui::Stroke::new(1.8, theme::TEXT_SECONDARY);
-    painter.line_segment(
-        [
-            egui::pos2(centre.x - 3.0, centre.y - 5.0),
-            egui::pos2(centre.x + 2.0, centre.y),
-        ],
-        stroke,
-    );
-    painter.line_segment(
-        [
-            egui::pos2(centre.x + 2.0, centre.y),
-            egui::pos2(centre.x - 3.0, centre.y + 5.0),
-        ],
-        stroke,
-    );
 }

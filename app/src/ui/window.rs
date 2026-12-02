@@ -84,8 +84,8 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, data: LPARAM) -> windows::core::
     TRUE
 }
 
-/// Width of the overlay panel when it is fully out.
-pub const OVERLAY_WIDTH: i32 = 520;
+/// Size of the overlay window when it is fully out.
+pub const OVERLAY_SIZE: (i32, i32) = (1100, 640);
 
 /// Size of the primary display.
 pub fn screen_size() -> (i32, i32) {

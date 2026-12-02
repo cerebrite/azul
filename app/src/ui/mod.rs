@@ -467,10 +467,15 @@ impl eframe::App for UnravelApp {
         // be moved about while the panel that asked for it is still drawing.
         let mut put_away = false;
 
+        let home = self.view == View::Home;
         let header = egui::TopBottomPanel::top("header")
-            .exact_height(52.0)
-            .frame(egui::Frame::NONE.fill(theme::HEADER))
+            .exact_height(if home { 64.0 } else { 52.0 })
+            .frame(egui::Frame::NONE.fill(if home { theme::SURFACE } else { theme::HEADER }))
             .show(ctx, |ui| {
+                if home {
+                    self.home_header(ui, &mut put_away);
+                    return;
+                }
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     ui.add_space(16.0);
@@ -497,19 +502,7 @@ impl eframe::App for UnravelApp {
                             }
                             ui.add_space(10.0);
                         }
-                        if self.recording {
-                            let elapsed = self.stats.recording_secs.unwrap_or(0.0);
-                            ui.colored_label(
-                                theme::BAD,
-                                format!("REC {}", clips::format_duration(elapsed)),
-                            );
-                        } else if self.stats.buffer_paused {
-                            ui.colored_label(theme::WARN, "paused");
-                        } else if self.recorder.is_some() {
-                            ui.colored_label(theme::GOOD, "capturing");
-                        } else {
-                            ui.colored_label(theme::BAD, "stopped");
-                        }
+                        self.status_label(ui);
                     });
                 });
             });
@@ -580,232 +573,200 @@ impl eframe::App for UnravelApp {
 
 impl UnravelApp {
     fn home_view(&mut self, ui: &mut egui::Ui) {
-        // Gallery strip.
-        let gallery = panel::row(
-            ui,
-            panel::Icon::Gallery,
-            "Gallery",
-            &format!("{} clip(s)", self.clips.len()),
-            panel::Trailing::Chevron,
+        ui.add_space(72.0);
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(40, 0))
+            .show(ui, |ui| self.thumbnail_strip(ui));
+    }
+
+    fn home_header(&mut self, ui: &mut egui::Ui, put_away: &mut bool) {
+        let bar = ui.max_rect();
+        let tracks: Vec<(usize, bool)> = self
+            .stats
+            .muted_tracks
+            .iter()
+            .copied()
+            .enumerate()
+            .collect();
+        let width = (8 + tracks.len()) as f32 * 44.0 + 2.0 * 12.0 + 16.0;
+        let piece = egui::Rect::from_min_size(
+            egui::pos2(bar.center().x - width / 2.0, bar.min.y),
+            egui::vec2(width, bar.height()),
         );
-        if gallery.clicked() {
-            self.view = View::Gallery;
-        }
+        let line = egui::Stroke::new(1.0, theme::DIVIDER);
+        let painter = ui.painter();
+        painter.rect_filled(piece, egui::CornerRadius::ZERO, theme::HEADER);
+        painter.line_segment([piece.left_top(), piece.left_bottom()], line);
+        painter.line_segment([piece.left_bottom(), piece.right_bottom()], line);
+        painter.line_segment([piece.right_bottom(), piece.right_top()], line);
 
-        self.thumbnail_strip(ui);
-        panel::divider(ui);
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(piece.shrink2(egui::vec2(8.0, 0.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let dim = theme::TEXT_SECONDARY;
 
-        // Recording.
-        let recording_state = if self.waiting_for_game {
-            "Waiting for a game".to_string()
-        } else if self.recording {
-            format!(
-                "{}, recording",
-                clips::format_duration(self.stats.recording_secs.unwrap_or(0.0))
-            )
-        } else {
-            format!(
-                "{}, start",
-                keybind::describe(&self.config.hotkeys.toggle_recording)
-            )
-        };
-        let record = panel::row(
-            ui,
-            panel::Icon::Record,
-            "Record",
-            &recording_state,
-            panel::Trailing::State {
-                text: if self.recording { "On" } else { "Off" },
-                on: self.recording,
-            },
-        );
-        if record.clicked() {
-            if let Some(recorder) = &self.recorder {
-                recorder.toggle_recording();
-            }
-        }
-
-        // Instant replay.
-        let replay_state = if self.stats.buffer_paused {
-            "Paused".to_string()
-        } else if self.config.buffer.after_secs > 0.0 {
-            format!(
-                "{}, save {:.0}s before and {:.0}s after",
-                keybind::describe(&self.config.hotkeys.save_clip),
-                self.config.buffer.clip_secs,
-                self.config.buffer.after_secs
-            )
-        } else {
-            format!(
-                "{}, save last {:.0} secs",
-                keybind::describe(&self.config.hotkeys.save_clip),
-                self.config.buffer.clip_secs
-            )
-        };
-
-        let replay = panel::row(
-            ui,
-            panel::Icon::Replay,
-            "Instant replay",
-            &replay_state,
-            panel::Trailing::State {
-                text: if self.stats.buffer_paused {
-                    "Off"
-                } else {
-                    "On"
-                },
-                on: !self.stats.buffer_paused,
-            },
-        );
-        if replay.clicked() {
-            if let Some(recorder) = &self.recorder {
-                recorder.set_buffer_paused(!self.stats.buffer_paused);
-            }
-        }
-
-        // Saving is a separate row rather than a click on the one above,
-        // because turning the buffer off and saving from it are easy to
-        // confuse and one of them loses footage.
-        let ready = self.stats.buffered_secs > 0.5 && !self.stats.buffer_paused;
-        let save_detail = match self.pending_clip_secs {
-            Some(total) => {
-                let left = (total - self.pending_since.elapsed().as_secs_f64()).max(0.0);
-                format!("Capturing {left:.0}s more...")
-            }
-            None if ready => format!("{:.0}s buffered and ready", self.stats.buffered_secs),
-            None if self.stats.buffer_paused => "Instant replay is off".to_string(),
-            None => "Filling the buffer...".to_string(),
-        };
-        let save = panel::row(
-            ui,
-            panel::Icon::Replay,
-            "Save a clip now",
-            &save_detail,
-            panel::Trailing::None,
-        );
-        if save.clicked() && ready {
-            if let Some(recorder) = &self.recorder {
-                recorder.save_clip();
-            }
-        }
-
-        panel::divider(ui);
-
-        // One row per audio track, so muting is a single click.
-        for (index, muted) in self.stats.muted_tracks.clone().into_iter().enumerate() {
-            let name = self
-                .config
-                .audio
-                .tracks
-                .get(index)
-                .map(|t| t.name.clone())
-                .unwrap_or_else(|| format!("Track {}", index + 1));
-
-            // A microphone for a microphone, a speaker for anything the
-            // machine is playing. Both rows carrying a microphone made the
-            // desktop track look like a second input device.
-            let icon = match self.config.audio.tracks.get(index).map(|t| &t.source) {
-                Some(unravel_audio::AudioSource::Microphone) => panel::Icon::Microphone,
-                _ => panel::Icon::Speaker,
-            };
-
-            let row = panel::row(
-                ui,
-                icon,
-                &name,
-                if muted {
-                    "Muted, recorded as silence"
-                } else {
-                    "Capturing"
-                },
-                panel::Trailing::State {
-                    text: if muted { "Off" } else { "On" },
-                    on: !muted,
-                },
-            );
-            if row.clicked() {
-                if let Some(recorder) = &self.recorder {
-                    recorder.set_track_muted(index, !muted);
+                let record_colour = if self.recording { theme::BAD } else { dim };
+                let record_tip = format!(
+                    "Record ({})",
+                    keybind::describe(&self.config.hotkeys.toggle_recording)
+                );
+                if panel::tab_icon(ui, panel::Icon::Record, &record_tip, record_colour).clicked() {
+                    if let Some(recorder) = &self.recorder {
+                        recorder.toggle_recording();
+                    }
                 }
-            }
-        }
 
-        panel::divider(ui);
+                let replay_colour = if self.stats.buffer_paused {
+                    dim
+                } else {
+                    theme::GOOD
+                };
+                let replay_tip = if self.stats.buffer_paused {
+                    "Instant replay is off"
+                } else {
+                    "Instant replay is on"
+                };
+                if panel::tab_icon(ui, panel::Icon::Replay, replay_tip, replay_colour).clicked() {
+                    if let Some(recorder) = &self.recorder {
+                        recorder.set_buffer_paused(!self.stats.buffer_paused);
+                    }
+                }
 
-        let settings = panel::row(
-            ui,
-            panel::Icon::Settings,
-            "Settings",
-            "Quality, buffer, audio sources and hotkeys",
-            panel::Trailing::Chevron,
+                let ready = self.stats.buffered_secs > 0.5 && !self.stats.buffer_paused;
+                let save_tip = match self.pending_clip_secs {
+                    Some(total) => {
+                        let left = (total - self.pending_since.elapsed().as_secs_f64()).max(0.0);
+                        format!("Capturing {left:.0}s more")
+                    }
+                    None if ready => format!(
+                        "Save a clip ({}), {:.0}s buffered",
+                        keybind::describe(&self.config.hotkeys.save_clip),
+                        self.stats.buffered_secs
+                    ),
+                    None => "Nothing buffered yet".to_string(),
+                };
+                let save_colour = if ready { theme::TEXT_PRIMARY } else { dim };
+                if panel::tab_symbol(ui, panel::Symbol::Export, &save_tip, save_colour).clicked()
+                    && ready
+                {
+                    if let Some(recorder) = &self.recorder {
+                        recorder.save_clip();
+                    }
+                }
+
+                panel::tab_divider(ui);
+
+                for (index, muted) in tracks {
+                    let name = self
+                        .stats
+                        .track_names
+                        .get(index)
+                        .cloned()
+                        .unwrap_or_else(|| format!("Track {}", index + 1));
+                    let icon = if name == "Microphone" {
+                        panel::Icon::Microphone
+                    } else {
+                        panel::Icon::Speaker
+                    };
+                    let tip = format!("{name}: {}", if muted { "muted" } else { "on" });
+                    let colour = if muted { dim } else { theme::TEXT_PRIMARY };
+                    if panel::tab_icon(ui, icon, &tip, colour).clicked() {
+                        if let Some(recorder) = &self.recorder {
+                            recorder.set_track_muted(index, !muted);
+                        }
+                    }
+                }
+
+                panel::tab_divider(ui);
+
+                if panel::tab_icon(ui, panel::Icon::Gallery, "Recordings", dim).clicked() {
+                    self.view = View::Gallery;
+                }
+                if panel::tab_symbol(ui, panel::Symbol::Cut, "Clip editor", dim).clicked() {
+                    if !self.clips.is_empty() {
+                        self.selected_clip.get_or_insert(0);
+                    }
+                    self.view = View::Editor;
+                }
+                if panel::tab_icon(ui, panel::Icon::Statistics, "Statistics", dim).clicked() {
+                    self.view = View::Statistics;
+                }
+                if panel::tab_icon(ui, panel::Icon::Settings, "Settings", dim).clicked() {
+                    self.view = View::Settings;
+                }
+                if panel::tab_icon(ui, panel::Icon::Quit, "Quit unravel", dim).clicked() {
+                    self.quit();
+                }
+            },
         );
-        if settings.clicked() {
-            self.view = View::Settings;
-        }
 
-        let capture_detail = match self.capture_size {
-            Some((w, h, fps)) => format!(
-                "{w}x{h} at {fps:.0} fps - {:.1} Mb/s - {:.0}s buffered",
-                self.stats.bitrate_mbps, self.stats.buffered_secs
-            ),
-            None => "Starting...".to_string(),
-        };
-        let stats = panel::row(
-            ui,
-            panel::Icon::Statistics,
-            "Statistics",
-            &capture_detail,
-            panel::Trailing::Chevron,
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(bar.shrink2(egui::vec2(16.0, 0.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| self.status_label(ui),
         );
-        if stats.clicked() {
-            self.view = View::Statistics;
-        }
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(bar.shrink2(egui::vec2(16.0, 0.0)))
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            |ui| {
+                if let Some(WindowAction::PutAway) = window_buttons(ui) {
+                    *put_away = true;
+                }
+            },
+        );
+    }
 
-        // Quitting was only reachable from the tray menu, which is easy to miss
-        // when the window is the thing in front of you.
-        let quit = panel::row(
-            ui,
-            panel::Icon::Quit,
-            "Quit unravel",
-            "Stops capturing. Escape only puts this panel away.",
-            panel::Trailing::None,
-        );
-        if quit.clicked() {
-            self.quit();
+    fn status_label(&self, ui: &mut egui::Ui) {
+        if self.recording {
+            let elapsed = self.stats.recording_secs.unwrap_or(0.0);
+            ui.colored_label(
+                theme::BAD,
+                format!("REC {}", clips::format_duration(elapsed)),
+            );
+        } else if self.waiting_for_game {
+            ui.colored_label(theme::WARN, "Waiting for a game");
+        } else if self.stats.buffer_paused {
+            ui.colored_label(theme::WARN, "paused");
+        } else if self.recorder.is_some() {
+            ui.colored_label(theme::GOOD, "capturing");
+        } else {
+            ui.colored_label(theme::BAD, "stopped");
         }
     }
 
-    /// The strip of clip thumbnails under the gallery row.
+    /// Recent clips, four across, scrolling sideways past that.
     fn thumbnail_strip(&mut self, ui: &mut egui::Ui) {
         if self.clips.is_empty() {
-            ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(
                     "No clips yet, press the hotkey during something worth keeping.",
                 )
-                .small()
                 .color(theme::TEXT_SECONDARY),
             );
-            ui.add_space(6.0);
             return;
         }
 
-        ui.add_space(4.0);
+        let gap = 20.0;
+        let width = (ui.available_width() - 3.0 * gap) / 4.0;
+        let size = egui::vec2(width, width * 9.0 / 16.0);
         egui::ScrollArea::horizontal()
             .id_salt("thumbnails")
-            .max_height(84.0)
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = gap;
                 ui.horizontal(|ui| {
-                    for index in 0..self.clips.len().min(12) {
-                        self.thumbnail(ui, index);
+                    for index in 0..self.clips.len() {
+                        self.thumbnail(ui, index, size);
                     }
                 });
             });
-        ui.add_space(6.0);
     }
 
-    fn thumbnail(&mut self, ui: &mut egui::Ui, index: usize) {
-        let size = egui::vec2(126.0, 74.0);
+    fn thumbnail(&mut self, ui: &mut egui::Ui, index: usize, size: egui::Vec2) {
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
 
         let path = self.clips[index].path.clone();
@@ -832,7 +793,7 @@ impl UnravelApp {
             egui::Stroke::new(
                 if response.hovered() { 2.0 } else { 1.0 },
                 if response.hovered() {
-                    theme::GOOD
+                    theme::ACCENT
                 } else {
                     theme::DIVIDER
                 },
@@ -864,7 +825,6 @@ impl UnravelApp {
             self.view = View::Editor;
         }
 
-        ui.add_space(6.0);
     }
 
     /// Shuts everything down and ends the process.
@@ -965,8 +925,8 @@ impl UnravelApp {
                     egui::WindowLevel::AlwaysOnTop,
                 ));
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                    window::OVERLAY_WIDTH as f32,
-                    screen.1 as f32,
+                    window::OVERLAY_SIZE.0 as f32,
+                    window::OVERLAY_SIZE.1 as f32,
                 )));
             } else {
                 // The editor gets an ordinary window: a strip down the side is
@@ -1014,18 +974,21 @@ impl UnravelApp {
         let screen = window::screen_size();
 
         if self.slide > 0.0 {
-            let hidden_x = screen.0 as f32;
-            let shown_x = (screen.0 - window::OVERLAY_WIDTH) as f32;
-            let x = hidden_x - (hidden_x - shown_x) * self.slide;
+            let shown_x = ((screen.0 - window::OVERLAY_SIZE.0) / 2) as f32;
+            let hidden_y = screen.1 as f32;
+            let shown_y = ((screen.1 - window::OVERLAY_SIZE.1) / 2) as f32;
+            let y = hidden_y - (hidden_y - shown_y) * self.slide;
             // Only when it actually moves. A viewport command makes egui run
             // another pass to apply it, so sending one unconditionally is a
             // loop that feeds itself: the window sat still while the interface
             // redrew fifteen hundred times a second to keep telling it to stay
             // where it already was. Rounded, because sub-pixel differences the
             // window cannot express would keep it running forever.
-            if self.last_x != Some(x.round()) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, 0.0)));
-                self.last_x = Some(x.round());
+            if self.last_x != Some(y.round()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
+                    shown_x, y,
+                )));
+                self.last_x = Some(y.round());
             }
         } else if !self.parked {
             // Fully out of the way, so park it: off-screen and off the taskbar,
@@ -1410,8 +1373,11 @@ pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             // A tall, narrow panel down the right-hand edge, like the overlay
             // it is modelled on.
-            .with_inner_size([window::OVERLAY_WIDTH as f32, screen_height as f32])
-            .with_position([(screen_width - window::OVERLAY_WIDTH) as f32, 0.0])
+            .with_inner_size([window::OVERLAY_SIZE.0 as f32, window::OVERLAY_SIZE.1 as f32])
+            .with_position([
+                ((screen_width - window::OVERLAY_SIZE.0) / 2) as f32,
+                ((screen_height - window::OVERLAY_SIZE.1) / 2) as f32,
+            ])
             .with_decorations(false)
             .with_always_on_top()
             .with_resizable(false)
