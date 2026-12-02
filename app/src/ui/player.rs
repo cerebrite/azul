@@ -12,8 +12,8 @@ const PREVIEW_HEIGHT: u32 = 400;
 const QUEUE_DEPTH: usize = 3;
 
 enum Request {
-    Seek(f64),
-    Scrub(f64),
+    Seek(f64, u64),
+    Scrub(f64, u64),
     Play,
     Pause,
     Close,
@@ -21,13 +21,14 @@ enum Request {
 
 enum Message {
     Frame(Frame),
-    Ended,
+    Ended(u64),
     Failed,
 }
 
 struct Frame {
     pixels: SharedPixelBuffer<Rgba8Pixel>,
     timestamp: f64,
+    generation: u64,
 }
 
 pub struct Player {
@@ -35,6 +36,7 @@ pub struct Player {
     held: Option<Frame>,
     position: f64,
     requested: f64,
+    generation: u64,
     duration: f64,
     playing: bool,
     started: Option<(Instant, f64)>,
@@ -69,6 +71,7 @@ impl Player {
             held: None,
             position: 0.0,
             requested: f64::NEG_INFINITY,
+            generation: 0,
             duration: 0.0,
             playing: false,
             started: None,
@@ -102,7 +105,8 @@ impl Player {
         self.playing = false;
         self.started = None;
         self.decoder = Some(spawn_decoder(path.to_path_buf()));
-        self.request(Request::Seek(0.0));
+        self.generation += 1;
+        self.request(Request::Seek(0.0, self.generation));
         self.requested = 0.0;
     }
 
@@ -150,7 +154,9 @@ impl Player {
         }
         if (self.position - self.requested).abs() >= 0.001 {
             self.requested = self.position;
-            self.request(Request::Seek(self.position));
+            self.generation += 1;
+            self.held = None;
+            self.request(Request::Seek(self.position, self.generation));
         }
     }
 
@@ -161,7 +167,9 @@ impl Player {
             self.started = Some((Instant::now(), self.position));
             self.restart_sound();
         }
-        self.request(Request::Scrub(self.position));
+        self.generation += 1;
+        self.held = None;
+        self.request(Request::Scrub(self.position, self.generation));
     }
 
     pub fn step(&mut self, frames: f64, fps: f64) {
@@ -192,6 +200,8 @@ impl Player {
                 },
             };
             match message {
+                Message::Frame(frame) if frame.generation != self.generation => {}
+                Message::Ended(generation) if generation != self.generation => {}
                 Message::Frame(frame) => {
                     if self.playing && frame.timestamp > self.position + 0.001 {
                         self.held = Some(frame);
@@ -199,7 +209,7 @@ impl Player {
                     }
                     newest = Some(frame);
                 }
-                Message::Ended | Message::Failed => {
+                Message::Ended(_) | Message::Failed => {
                     stopped = true;
                     break;
                 }
@@ -247,14 +257,14 @@ fn deliver(frames: &Sender<Message>, message: Message) -> bool {
     sent
 }
 
-fn answer(decoder: &mut FrameDecoder, at: f64, exact: bool) -> Message {
+fn answer(decoder: &mut FrameDecoder, at: f64, exact: bool, generation: u64) -> Message {
     let frame = if exact {
         decoder.frame_at(at)
     } else {
         decoder.keyframe_at(at)
     };
     match frame {
-        Ok(frame) => to_message(frame),
+        Ok(frame) => to_message(frame, generation),
         Err(_) => Message::Failed,
     }
 }
@@ -266,13 +276,14 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
     };
 
     let mut playing = false;
+    let mut generation = 0;
 
     loop {
         let mut seek_to = None;
         loop {
             match requests.try_recv() {
-                Ok(Request::Seek(at)) => seek_to = Some((at, true)),
-                Ok(Request::Scrub(at)) => seek_to = Some((at, false)),
+                Ok(Request::Seek(at, g)) => seek_to = Some((at, true, g)),
+                Ok(Request::Scrub(at, g)) => seek_to = Some((at, false, g)),
                 Ok(Request::Play) => playing = true,
                 Ok(Request::Pause) => playing = false,
                 Ok(Request::Close) => return,
@@ -281,8 +292,9 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
             }
         }
 
-        if let Some((at, exact)) = seek_to {
-            if !deliver(&frames, answer(&mut decoder, at, exact)) {
+        if let Some((at, exact, g)) = seek_to {
+            generation = g;
+            if !deliver(&frames, answer(&mut decoder, at, exact, generation)) {
                 return;
             }
             continue;
@@ -290,13 +302,15 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
 
         if !playing {
             match requests.recv() {
-                Ok(Request::Seek(at)) => {
-                    if !deliver(&frames, answer(&mut decoder, at, true)) {
+                Ok(Request::Seek(at, g)) => {
+                    generation = g;
+                    if !deliver(&frames, answer(&mut decoder, at, true, generation)) {
                         return;
                     }
                 }
-                Ok(Request::Scrub(at)) => {
-                    if !deliver(&frames, answer(&mut decoder, at, false)) {
+                Ok(Request::Scrub(at, g)) => {
+                    generation = g;
+                    if !deliver(&frames, answer(&mut decoder, at, false, generation)) {
                         return;
                     }
                 }
@@ -314,13 +328,13 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
 
         match decoder.next() {
             Ok(Some(frame)) => {
-                if frames.send(to_message(frame)).is_err() {
+                if frames.send(to_message(frame, generation)).is_err() {
                     return;
                 }
             }
             Ok(None) => {
                 playing = false;
-                if !deliver(&frames, Message::Ended) {
+                if !deliver(&frames, Message::Ended(generation)) {
                     return;
                 }
             }
@@ -334,12 +348,13 @@ fn decode_loop(path: PathBuf, requests: Receiver<Request>, frames: Sender<Messag
     }
 }
 
-fn to_message(frame: PreviewFrame) -> Message {
+fn to_message(frame: PreviewFrame, generation: u64) -> Message {
     let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
     pixels.make_mut_bytes().copy_from_slice(&frame.rgba);
     Message::Frame(Frame {
         pixels,
         timestamp: frame.timestamp_secs,
+        generation,
     })
 }
 
