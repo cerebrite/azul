@@ -1,5 +1,320 @@
+import { Palette, Icons, Shell, Toggle } from "theme.slint";
+
+export struct SettingsRow {
+    kind: int,
+    label: string,
+    key: string,
+    text: string,
+    unit: string,
+    options: [string],
+    index: int,
+    flag: bool,
+}
+
+export struct SettingsCard {
+    rows: [SettingsRow],
+}
+
 export global SettingsState {
+    in-out property <int> section;
+    in property <[SettingsCard]> cards;
+    out property <[string]> names: ["Capture", "Video", "Audio", "Replay", "Output", "Hotkeys"];
+    callback select-section(int);
+    callback choose(string, int);
+    callback toggle(string, bool);
+    callback commit(string, string) -> string;
+    callback hotkey(string, string, bool, bool, bool, bool) -> string;
+}
+
+component Dropdown inherits Rectangle {
+    in property <string> text;
+    in property <[string]> options;
+    in property <int> index;
+    callback chosen(int);
+    width: 200px;
+    height: 36px;
+    border-radius: 10px;
+    background: Palette.i50;
+    Text {
+        x: 12px;
+        width: parent.width - 12px - 38px;
+        height: parent.height;
+        text: root.text;
+        font-size: 14px;
+        color: Palette.i900;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: parent.width - 26px;
+        width: 16px;
+        height: parent.height;
+        text: Icons.caret-down;
+        font-family: Icons.regular;
+        font-size: 16px;
+        color: Palette.i600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            popup.show();
+        }
+    }
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.options.length * 36px + 2px;
+        Rectangle {
+            background: Palette.i50;
+            border-width: 1px;
+            border-color: Palette.i200;
+            border-radius: 10px;
+            clip: true;
+            for option[i] in root.options: Rectangle {
+                x: 1px;
+                y: 1px + i * 36px;
+                width: parent.width - 2px;
+                height: 36px;
+                background: item.has-hover ? Palette.i100 : transparent;
+                Text {
+                    x: 12px;
+                    width: parent.width - 12px;
+                    height: parent.height;
+                    text: option;
+                    font-size: 14px;
+                    font-weight: i == root.index ? 600 : 400;
+                    color: Palette.i900;
+                    vertical-alignment: center;
+                }
+                item := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.chosen(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Field inherits Rectangle {
+    in property <string> unit;
+    in-out property <string> text;
+    callback commit(string) -> string;
+    width: 200px;
+    height: 36px;
+    border-radius: 10px;
+    background: Palette.i50;
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        input := TextInput {
+            text <=> root.text;
+            font-size: 14px;
+            color: Palette.i900;
+            selection-background-color: Palette.i200;
+            selection-foreground-color: Palette.i900;
+            single-line: true;
+            vertical-alignment: center;
+            accepted => {
+                root.text = root.commit(self.text);
+            }
+            changed has-focus => {
+                if (!self.has-focus) {
+                    root.text = root.commit(self.text);
+                }
+            }
+        }
+        if root.unit != "": Text {
+            text: root.unit;
+            font-size: 14px;
+            color: Palette.i400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component HotkeyField inherits Rectangle {
+    in-out property <string> text;
+    in-out property <bool> recording;
+    callback recorded(string, bool, bool, bool, bool) -> string;
+    width: 200px;
+    height: 36px;
+    border-radius: 10px;
+    background: Palette.i50;
+    border-width: root.recording ? 2px : 0px;
+    border-color: Palette.i500;
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.recording ? "..." : root.text;
+        font-size: 14px;
+        color: Palette.i900;
+        vertical-alignment: center;
+    }
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (!root.recording) {
+                return EventResult.reject;
+            }
+            if (event.text == Key.Escape) {
+                root.recording = false;
+                Shell.capturing-key = false;
+                return EventResult.accept;
+            }
+            let result = root.recorded(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
+            if (result != "") {
+                root.text = result;
+                root.recording = false;
+                Shell.capturing-key = false;
+            }
+            return EventResult.accept;
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.recording = false;
+                Shell.capturing-key = false;
+            }
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.recording = true;
+            Shell.capturing-key = true;
+            scope.focus();
+        }
+    }
+}
+
+component RowView inherits Rectangle {
+    in property <SettingsRow> data;
+    height: 52px;
+    Text {
+        width: 360px;
+        height: parent.height;
+        text: root.data.label;
+        font-size: 14px;
+        color: Palette.i900;
+        vertical-alignment: center;
+    }
+    if root.data.kind == 0: Dropdown {
+        x: parent.width - self.width;
+        y: 8px;
+        text: root.data.text;
+        options: root.data.options;
+        index: root.data.index;
+        chosen(i) => {
+            SettingsState.choose(root.data.key, i);
+        }
+    }
+    if root.data.kind == 1 || root.data.kind == 4: Field {
+        x: parent.width - self.width;
+        y: 8px;
+        width: root.data.kind == 4 ? 360px : 200px;
+        text: root.data.text;
+        unit: root.data.unit;
+        commit(text) => {
+            return SettingsState.commit(root.data.key, text);
+        }
+    }
+    if root.data.kind == 2: Toggle {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        checked: root.data.flag;
+        toggled => {
+            SettingsState.toggle(root.data.key, !root.data.flag);
+        }
+    }
+    if root.data.kind == 3: HotkeyField {
+        x: parent.width - self.width;
+        y: 8px;
+        text: root.data.text;
+        recorded(text, ctrl, alt, shift, meta) => {
+            return SettingsState.hotkey(root.data.key, text, ctrl, alt, shift, meta);
+        }
+    }
+}
+
+component CardView inherits Rectangle {
+    in property <[SettingsRow]> rows;
+    height: stack.preferred-height;
+    background: Palette.i100;
+    border-radius: 12px;
+    stack := VerticalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+        padding-left: 20px;
+        padding-right: 20px;
+        for entry in root.rows: RowView {
+            data: entry;
+        }
+    }
 }
 
 export component SettingsPage inherits Rectangle {
+    init => {
+        SettingsState.select-section(0);
+    }
+    VerticalLayout {
+        x: 48px;
+        y: 88px;
+        width: 200px;
+        spacing: 4px;
+        alignment: start;
+        for name[i] in SettingsState.names: Rectangle {
+            height: 36px;
+            border-radius: 10px;
+            background: SettingsState.section == i ? Palette.i100 : transparent;
+            Text {
+                x: 12px;
+                width: parent.width - 12px;
+                height: parent.height;
+                text: name;
+                font-size: 14px;
+                font-weight: SettingsState.section == i ? 600 : 400;
+                color: SettingsState.section == i ? Palette.i900 : Palette.i700;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    SettingsState.select-section(i);
+                }
+            }
+        }
+    }
+    Flickable {
+        x: 296px;
+        y: 88px;
+        width: 760px;
+        height: root.height - 88px;
+        content-width: 760px;
+        content-height: pane.preferred-height + 24px;
+        pane := VerticalLayout {
+            width: 760px;
+            spacing: 16px;
+            alignment: start;
+            Text {
+                text: SettingsState.names[SettingsState.section];
+                font-size: 20px;
+                font-weight: 600;
+                color: Palette.i900;
+            }
+            for card in SettingsState.cards: CardView {
+                rows: card.rows;
+            }
+        }
+    }
 }
