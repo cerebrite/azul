@@ -262,7 +262,7 @@ fn bind(window: &AppWindow, state: &Rc<RefCell<State>>) {
 pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
     let window = AppWindow::new()?;
     let (screen_width, screen_height) = window::screen_size();
-    let (width, height) = (screen_width * 6 / 10, screen_height / 2);
+    let (width, height) = (screen_width * 55 / 100, screen_height / 2);
     window
         .window()
         .set_size(PhysicalSize::new(width as u32, height as u32));
