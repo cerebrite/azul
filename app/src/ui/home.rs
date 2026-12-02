@@ -1,11 +1,17 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crossbeam_channel::Sender;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use unravel_core::FrameDecoder;
+use windows::core::PCWSTR;
+use windows::Win32::UI::Shell::{
+    SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
+    SHFILEOPSTRUCTW,
+};
 
 use super::clips::ClipEntry;
 use super::{editor, with_state, AppWindow, ClipItem, HomeState, Shell, State};
@@ -92,11 +98,29 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
     let home = window.global::<HomeState>();
     home.set_clips(ModelRc::from(state.borrow().home.clips.clone()));
     let weak = window.as_weak();
+    let deleting = state.clone();
+    home.on_delete_clip(move |path| {
+        recycle(Path::new(path.as_str()));
+        deleting.borrow_mut().rescan();
+    });
     home.on_open_clip(move |path| {
         let window = weak.unwrap();
         editor::open(&window, &state, Path::new(path.as_str()));
         window.global::<Shell>().set_view(2);
     });
+}
+
+fn recycle(path: &Path) {
+    let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut operation = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(from.as_ptr()),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
+        ..Default::default()
+    };
+    unsafe {
+        SHFileOperationW(&mut operation);
+    }
 }
 
 fn decode(path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {

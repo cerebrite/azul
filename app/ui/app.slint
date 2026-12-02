@@ -18,6 +18,7 @@ export struct ClipItem {
 export global HomeState {
     in-out property <[ClipItem]> clips;
     callback open-clip(string);
+    callback delete-clip(string);
 }
 
 component ClipCard inherits Rectangle {
@@ -73,6 +74,56 @@ component ClipCard inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                menu.show();
+            }
+        }
+    }
+    menu := PopupWindow {
+        x: touch.pressed-x;
+        y: touch.pressed-y;
+        width: 140px;
+        height: 42px;
+        Rectangle {
+            background: Palette.i50;
+            border-width: 1px;
+            border-color: Palette.i200;
+            border-radius: 10px;
+            Rectangle {
+                x: 3px;
+                y: 3px;
+                width: parent.width - 6px;
+                height: 36px;
+                border-radius: 8px;
+                background: remove.has-hover ? Palette.i100 : transparent;
+                Text {
+                    x: 12px;
+                    y: 0px;
+                    height: parent.height;
+                    text: Icons.trash;
+                    font-family: Icons.regular;
+                    font-size: 16px;
+                    color: #E5484D;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: 38px;
+                    y: 0px;
+                    height: parent.height;
+                    text: "Delete";
+                    font-size: 14px;
+                    color: #E5484D;
+                    vertical-alignment: center;
+                }
+                remove := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        HomeState.delete-clip(root.item.path);
+                    }
+                }
+            }
         }
     }
 }
