@@ -21,7 +21,7 @@ use crate::clip::{ClipInfo, VideoInfo};
 
 /// Identifies the format, and the version so a future change is detected
 /// rather than misread.
-const MAGIC: &[u8; 8] = b"UNRAVELR1";
+const MAGIC: &[u8; 8] = b"UNRAVLR1";
 
 /// Track index used for the video stream; audio tracks follow.
 const VIDEO_TRACK: u8 = 0;
