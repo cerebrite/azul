@@ -410,6 +410,7 @@ struct Pipeline {
     encoder: Encoder,
     ring: PacketRing,
     audio: Vec<AudioChannel>,
+    name: String,
     recording: Option<Recording>,
     /// Set while waiting for the keyframe that a new recording must start on.
     recording_pending_keyframe: bool,
@@ -542,7 +543,7 @@ impl Pipeline {
             return Ok(None);
         }
 
-        let name = clip::timestamped_name(&config.output.recording_prefix, SystemTime::now());
+        let name = clip::timestamped_name(&self.name, SystemTime::now());
         let path = config.output.directory.join(name);
 
         let audio: Vec<AudioTrackInfo> = self
@@ -669,7 +670,7 @@ impl Pipeline {
             bail!("the replay buffer is empty");
         }
 
-        let name = clip::timestamped_name(&config.output.clip_prefix, SystemTime::now());
+        let name = clip::timestamped_name(&self.name, SystemTime::now());
         let path: PathBuf = config.output.directory.join(name);
 
         // Audio is gathered from the instant the video range starts, so the
@@ -749,6 +750,15 @@ fn setup(config: &Config) -> Result<Pipeline> {
         .collect();
     let encoder = Encoder::new(&device.device, encoder_config, &textures)?;
 
+    let game = (config.capture.mode == CaptureMode::Game)
+        .then(game_window)
+        .flatten()
+        .map(|w| w.process);
+    let name = game
+        .as_deref()
+        .and_then(|process| std::path::Path::new(process).file_stem())
+        .map_or_else(|| "Desktop".to_string(), |stem| stem.to_string_lossy().into_owned());
+
     let ring = PacketRing::new(
         encoder_config.fps_numerator,
         config.buffer.effective_length_secs(),
@@ -761,13 +771,8 @@ fn setup(config: &Config) -> Result<Pipeline> {
         converter,
         encoder,
         ring,
-        audio: start_audio(
-            config,
-            (config.capture.mode == CaptureMode::Game)
-                .then(game_window)
-                .flatten()
-                .map(|w| w.process),
-        ),
+        audio: start_audio(config, game),
+        name,
         recording: None,
         recording_pending_keyframe: false,
         buffer_paused: false,
