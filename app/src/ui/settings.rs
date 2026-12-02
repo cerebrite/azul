@@ -16,7 +16,7 @@ use unravel_core::config::{
 use unravel_nvenc::{Codec, Multipass, Preset, RateControl, Tuning};
 
 use super::keybind;
-use super::theme::{self, GOOD, WARN};
+use super::theme;
 
 /// Values that come from the system rather than the config, cached because
 /// gathering them means enumerating displays or walking the process table,
@@ -97,27 +97,26 @@ pub fn show(
     let mut changed = false;
     cache.refresh_processes(config);
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.add_space(4.0);
-
-        changed |= capture_section(ui, config, *advanced, cache);
-        changed |= buffer_section(ui, config, *advanced);
-        changed |= quality_section(ui, config, *advanced);
-        if *advanced {
-            changed |= colour_section(ui, config);
-        }
-        changed |= audio_section(ui, config, *advanced, cache);
-        changed |= hotkey_section(ui, config, capture);
-
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(6.0);
-        ui.checkbox(advanced, "Show advanced settings");
-        theme::hint(
-            ui,
-            "Encoder internals, colour handling and capture details. The defaults are good; \
-             these are here for when they are not.",
-        );
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let width = ui.available_width().min(760.0);
+        ui.vertical_centered(|ui| {
+            ui.set_max_width(width);
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = 16.0;
+                changed |= theme::card(ui, |ui| capture_section(ui, config, *advanced, cache));
+                changed |= theme::card(ui, |ui| buffer_section(ui, config, *advanced));
+                changed |= theme::card(ui, |ui| quality_section(ui, config, *advanced));
+                if *advanced {
+                    changed |= theme::card(ui, |ui| colour_section(ui, config));
+                }
+                changed |= theme::card(ui, |ui| audio_section(ui, config, *advanced, cache));
+                changed |= theme::card(ui, |ui| hotkey_section(ui, config, capture));
+                ui.horizontal(|ui| {
+                    theme::toggle(ui, advanced);
+                    ui.label("Show advanced settings");
+                });
+            });
+        });
     });
 
     changed
@@ -273,8 +272,8 @@ fn buffer_section(ui: &mut egui::Ui, config: &mut Config, advanced: bool) -> boo
         // room, and doing so silently shortens clips.
         let estimated_mb = estimated_buffer_mb(config);
         if estimated_mb > config.buffer.memory_limit_mb as f64 {
-            ui.colored_label(
-                WARN,
+            theme::warning(
+                ui,
                 format!(
                     "At this quality the buffer needs roughly {estimated_mb:.0} MB, above the \
                      ceiling, so clips will be shorter than asked. Raise the ceiling."
@@ -881,9 +880,9 @@ fn source_picker(
         // Saying whether the process is running turns a silent failure into
         // something obvious.
         if cache.is_running(index) {
-            ui.colored_label(GOOD, "running");
+            ui.colored_label(theme::INDIGO_400, "running");
         } else {
-            ui.colored_label(theme::HINT, "not running");
+            ui.colored_label(theme::TEXT_DIM, "not running");
         }
     }
 

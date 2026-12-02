@@ -174,7 +174,7 @@ pub fn show(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> Out
 
     if clip.details.is_none() {
         ui.colored_label(
-            theme::WARN,
+            theme::INDIGO_300,
             "This file could not be read. It may still be being written.",
         );
         return Outcome::None;
@@ -207,7 +207,7 @@ fn video(ui: &mut egui::Ui, state: &mut EditorState) {
 
     if let Some(error) = state.player.error() {
         ui.centered_and_justified(|ui| {
-            ui.colored_label(theme::BAD, format!("Cannot play this clip: {error}"));
+            ui.colored_label(theme::INDIGO_300, format!("Cannot play this clip: {error}"));
         });
         return;
     }
@@ -252,7 +252,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
     let duration = state.duration.max(0.001);
     let at = |seconds: f64| rect.min.x + (seconds / duration) as f32 * rect.width();
 
-    painter.rect_filled(rect, egui::CornerRadius::ZERO, theme::TIMELINE_BG);
+    painter.rect_filled(rect, egui::CornerRadius::same(theme::R_CONTROL), theme::CARD);
 
     // Keyframes, drawn faintly: these are the only places a cut can start.
     for &keyframe in &state.keyframes {
@@ -262,7 +262,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
                 egui::pos2(x, rect.max.y - 9.0),
                 egui::pos2(x, rect.max.y - 3.0),
             ],
-            egui::Stroke::new(1.0, theme::TIMELINE_KEYFRAME),
+            egui::Stroke::new(1.0, theme::BORDER),
         );
     }
 
@@ -273,7 +273,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
             egui::pos2(at(segment.start), rect.min.y + 4.0),
             egui::pos2(at(segment.end), rect.max.y - 12.0),
         );
-        painter.rect_filled(band, egui::CornerRadius::ZERO, theme::SEGMENT_KEEP);
+        painter.rect_filled(band, egui::CornerRadius::same(4), theme::INDIGO_600);
     }
 
     // What was marked, when that is the part being removed, so both are visible.
@@ -283,7 +283,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
                 egui::pos2(at(segment.start), rect.min.y + 4.0),
                 egui::pos2(at(segment.end), rect.max.y - 12.0),
             );
-            painter.rect_filled(band, egui::CornerRadius::ZERO, theme::SEGMENT_REMOVE);
+            painter.rect_filled(band, egui::CornerRadius::same(4), theme::BORDER);
         }
     }
 
@@ -295,9 +295,9 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
                 egui::pos2(x, rect.min.y + 2.0),
                 egui::pos2(x, rect.max.y - 2.0),
             ],
-            egui::Stroke::new(2.0, theme::WARN),
+            egui::Stroke::new(2.0, theme::INDIGO_200),
         );
-        draw_handle(painter, egui::pos2(x, rect.min.y + 8.0), theme::WARN, true);
+        draw_handle(painter, egui::pos2(x, rect.min.y + 8.0), theme::INDIGO_200, true);
     }
 
     // Segment handles.
@@ -305,13 +305,13 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
         draw_handle(
             painter,
             egui::pos2(at(segment.start), rect.min.y + 8.0),
-            theme::GOOD,
+            theme::INDIGO_300,
             true,
         );
         draw_handle(
             painter,
             egui::pos2(at(segment.end), rect.min.y + 8.0),
-            theme::GOOD,
+            theme::INDIGO_300,
             false,
         );
     }
@@ -323,7 +323,7 @@ fn timeline(ui: &mut egui::Ui, state: &mut EditorState) {
             egui::pos2(playhead, rect.min.y),
             egui::pos2(playhead, rect.max.y),
         ],
-        egui::Stroke::new(2.0, theme::PLAYHEAD),
+        egui::Stroke::new(2.0, theme::TEXT),
     );
 
     // Scrubbing.
@@ -422,9 +422,9 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             panel::Symbol::Keep,
             "Marks keep what is inside them",
             if keep {
-                theme::SEGMENT_KEEP_ON
+                theme::INDIGO_400
             } else {
-                theme::TEXT_SECONDARY
+                theme::TEXT_DIM
             },
         )
         .clicked()
@@ -436,9 +436,9 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             panel::Symbol::Cut,
             "Marks cut out what is inside them",
             if keep {
-                theme::TEXT_SECONDARY
+                theme::TEXT_DIM
             } else {
-                theme::SEGMENT_REMOVE_ON
+                theme::INDIGO_400
             },
         )
         .clicked()
@@ -452,7 +452,7 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             ui,
             panel::Symbol::ClearAll,
             "Clear every mark",
-            theme::TEXT_SECONDARY,
+            theme::TEXT_DIM,
             !state.segments.is_empty(),
         )
         .clicked()
@@ -469,7 +469,7 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             ui,
             panel::Symbol::Delete,
             "Delete the selected mark",
-            theme::TEXT_SECONDARY,
+            theme::TEXT_DIM,
             selected,
         )
         .clicked()
@@ -486,14 +486,9 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             let exported = state.exported_segments();
             let ready = !exported.is_empty() && !state.output_name.trim().is_empty();
 
-            if panel::icon_button_enabled(
-                ui,
-                panel::Symbol::Export,
-                "Export the marked pieces to a new clip",
-                theme::GOOD,
-                ready,
-            )
-            .clicked()
+            if theme::button(ui, format!("{}  Export", theme::icon::EXPORT), theme::Kind::Primary, ready)
+                .on_hover_text("Export the marked pieces to a new clip")
+                .clicked()
             {
                 let output = clip
                     .path
@@ -530,7 +525,7 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
                 ui,
                 panel::Symbol::Folder,
                 "Show this clip in its folder",
-                theme::TEXT_SECONDARY,
+                theme::TEXT_DIM,
             )
             .clicked()
             {
@@ -561,11 +556,26 @@ fn segment_bar(ui: &mut egui::Ui, clip: &ClipEntry, state: &mut EditorState) -> 
             )
         };
 
-        ui.label(egui::RichText::new(summary).small().color(theme::HINT));
+        ui.label(egui::RichText::new(summary).small().color(theme::TEXT_DIM));
 
-        for (name, keep) in state.audio_names.iter().zip(state.keep_audio.iter_mut()) {
-            ui.checkbox(keep, name.as_str());
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(6.0);
+            for (name, keep) in state.audio_names.iter().zip(state.keep_audio.iter_mut()).rev() {
+                let glyph = if name == "Microphone" {
+                    theme::icon::MICROPHONE
+                } else if name == "Music" {
+                    theme::icon::MUSIC
+                } else {
+                    theme::icon::SPEAKER
+                };
+                if theme::chip(ui, glyph, name, *keep)
+                    .on_hover_text("Keep or drop this track in the export")
+                    .clicked()
+                {
+                    *keep = !*keep;
+                }
+            }
+        });
     });
 
     outcome

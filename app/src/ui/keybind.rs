@@ -39,7 +39,7 @@ pub fn row(
 
         let button = egui::Button::new(text).min_size(egui::vec2(190.0, 26.0));
         let response = if listening {
-            ui.add(button.fill(theme::ACCENT_FILL))
+            ui.add(button.fill(theme::PRIMARY))
         } else {
             ui.add(button)
         };
@@ -63,7 +63,7 @@ pub fn row(
         }
 
         if unravel_core::hotkey::key_from_name(&binding.key).is_none() {
-            ui.colored_label(theme::BAD, "unusable");
+            ui.colored_label(theme::INDIGO_300, "unusable");
         }
     });
 

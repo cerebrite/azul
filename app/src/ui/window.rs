@@ -13,7 +13,8 @@
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, TRUE};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetSystemMetrics, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+    EnumWindows, GetForegroundWindow, GetSystemMetrics, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId,
     IsWindowVisible, SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
     HWND_TOP, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE,
     SW_SHOW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
@@ -84,8 +85,11 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, data: LPARAM) -> windows::core::
     TRUE
 }
 
-/// Size of the overlay window when it is fully out.
-pub const OVERLAY_SIZE: (i32, i32) = (1100, 640);
+pub const SIZE: (i32, i32) = (1120, 720);
+
+pub fn is_foreground(hwnd: HWND) -> bool {
+    unsafe { GetForegroundWindow() == hwnd }
+}
 
 /// Size of the primary display.
 pub fn screen_size() -> (i32, i32) {
@@ -93,10 +97,10 @@ pub fn screen_size() -> (i32, i32) {
     unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
 }
 
-/// Parks the window off-screen and removes it from the taskbar and Alt-Tab.
-pub fn hide(hwnd: HWND) {
-    // SAFETY: `hwnd` is a live top-level window belonging to this process.
+pub fn hide(hwnd: HWND) -> (i32, i32) {
+    let mut rect = RECT::default();
     unsafe {
+        let _ = GetWindowRect(hwnd, &mut rect);
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         let hidden = (style & !WS_EX_APPWINDOW.0) | WS_EX_TOOLWINDOW.0;
         SetWindowLongW(hwnd, GWL_EXSTYLE, hidden as i32);
@@ -111,12 +115,20 @@ pub fn hide(hwnd: HWND) {
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
     }
+    (rect.left, rect.top)
 }
 
-/// Brings the window back and puts it in front.
-pub fn restore(hwnd: HWND) {
-    // SAFETY: `hwnd` is a live top-level window belonging to this process.
+pub fn restore(hwnd: HWND, at: (i32, i32)) {
     unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOP),
+            at.0,
+            at.1,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
         let _ = ShowWindow(hwnd, SW_RESTORE);
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
