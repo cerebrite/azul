@@ -266,6 +266,7 @@ pub struct OutputConfig {
     pub directory: PathBuf,
     pub clip_prefix: String,
     pub recording_prefix: String,
+    pub upload_domain: String,
 }
 
 impl Default for OutputConfig {
@@ -274,6 +275,7 @@ impl Default for OutputConfig {
             directory: default_video_directory(),
             clip_prefix: "clip".into(),
             recording_prefix: "recording".into(),
+            upload_domain: String::new(),
         }
     }
 }
@@ -548,6 +550,15 @@ mod tests {
         assert_ne!(crystal.video.tuning, balanced.video.tuning);
         assert_ne!(crystal.video.preset, balanced.video.preset);
         assert_eq!(crystal.video.tuning, Tuning::HighQuality);
+    }
+
+    #[test]
+    fn old_output_sections_still_load() {
+        let text = "[output]
+clip_prefix = \"clip\"
+";
+        let parsed: Config = toml::from_str(text).unwrap();
+        assert_eq!(parsed.output.upload_domain, "");
     }
 
     #[test]
