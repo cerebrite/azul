@@ -237,13 +237,16 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                         .position(|(name, _)| *name == config.capture.monitor)
                         .map(|i| i + 1)
                 };
-                rows.push(pick(
-                    "Display",
-                    "capture.monitor",
-                    &options,
-                    index,
-                    config.capture.monitor.clone(),
-                ));
+                rows.push(SettingsRow {
+                    kind: 5,
+                    ..pick(
+                        "Display",
+                        "capture.monitor",
+                        &options,
+                        index,
+                        config.capture.monitor.clone(),
+                    )
+                });
             }
             rows.push(toggle(
                 "Include cursor",
@@ -327,16 +330,19 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                     } else {
                         found.iter().position(|(id, _)| id == device).map(|i| i + 1)
                     };
-                    rows.push(pick(
-                        "Microphone",
-                        &format!("audio.device.{i}"),
-                        &options,
-                        index,
-                        "Unplugged".to_string(),
-                    ));
+                    rows.push(SettingsRow {
+                        kind: 5,
+                        ..pick(
+                            "Microphone",
+                            &format!("audio.device.{i}"),
+                            &options,
+                            index,
+                            "Unplugged".to_string(),
+                        )
+                    });
                 }
                 rows.push(pick(
-                    &track.name,
+                    &format!("{} quality", track.name),
                     &format!("audio.bitrate.{i}"),
                     &AUDIO_KBPS.map(|k| format!("{k} kbps")),
                     AUDIO_KBPS.iter().position(|k| k * 1000 == track.bitrate),

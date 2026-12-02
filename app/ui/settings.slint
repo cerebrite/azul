@@ -211,9 +211,10 @@ component RowView inherits Rectangle {
         color: Palette.i900;
         vertical-alignment: center;
     }
-    if root.data.kind == 0: Dropdown {
+    if root.data.kind == 0 || root.data.kind == 5: Dropdown {
         x: parent.width - self.width;
         y: 8px;
+        width: root.data.kind == 5 ? 360px : 200px;
         text: root.data.text;
         options: root.data.options;
         index: root.data.index;
