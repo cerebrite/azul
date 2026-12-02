@@ -8,6 +8,7 @@ pub mod preview;
 pub mod recording;
 pub mod ring;
 pub mod trim;
+pub mod waveform;
 
 pub use clip::ClipInfo;
 pub use config::Config;
