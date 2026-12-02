@@ -104,6 +104,6 @@ fn spawn_forwarders(ids: MenuIds) -> Result<()> {
 
 fn build_icon() -> Result<Icon> {
     const SIZE: u32 = 32;
-    Icon::from_rgba(crate::mark::draw(SIZE), SIZE, SIZE)
+    Icon::from_rgba(include_bytes!("../../../assets/tray.rgba").to_vec(), SIZE, SIZE)
         .context("could not build the tray icon image")
 }

@@ -1,6 +1,5 @@
 //! unravel: a replay buffer and nothing else.
 
-mod mark;
 mod ui;
 
 use std::path::PathBuf;
