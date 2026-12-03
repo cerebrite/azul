@@ -10,6 +10,9 @@ use crossbeam_channel::select;
 use unravel_core::config::default_config_path;
 use unravel_core::hotkey::Action;
 use unravel_core::{Config, Event, HotkeyManager, Recorder};
+use windows::core::w;
+use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+use windows::Win32::System::Threading::CreateMutexW;
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
@@ -42,6 +45,14 @@ fn main() -> Result<()> {
         let config_path = config_path_from(&args);
         let config = Config::load_or_create(&config_path)?;
         return recover(&config.output.directory);
+    }
+
+    // The handle is never closed; Windows releases it when the process ends.
+    unsafe {
+        CreateMutexW(None, false, w!("Local\\unravel"))?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return Ok(());
+        }
     }
 
     let config_path = config_path_from(&args);
