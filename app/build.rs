@@ -7,7 +7,7 @@ fn main() {
 
         let mut resource = winresource::WindowsResource::new();
         resource.set_icon("../assets/unravel.ico");
-        resource.set("FileDescription", "unravel, a replay buffer");
+        resource.set("FileDescription", "unravel");
         resource.set("ProductName", "unravel");
         resource.set("LegalCopyright", "MIT licensed");
 
