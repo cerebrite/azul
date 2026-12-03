@@ -11,6 +11,9 @@ const NAMED: [(Key, &str); 6] = [
 ];
 
 pub fn key_name(text: &str) -> Option<String> {
+    if matches!(text, "Mouse3" | "Mouse4" | "Mouse5") {
+        return Some(text.to_string());
+    }
     let mut chars = text.chars();
     let c = chars.next().filter(|_| chars.clone().next().is_none())?;
     if let Some((_, name)) = NAMED.iter().find(|(key, _)| char::from(*key) == c) {

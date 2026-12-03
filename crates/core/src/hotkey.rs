@@ -5,6 +5,7 @@
 //! else, which keeps hotkey response independent of how busy the capture
 //! pipeline is.
 
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -13,11 +14,13 @@ use anyhow::{bail, Result};
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use serde::{Deserialize, Serialize};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
-    MOD_SHIFT, MOD_WIN,
+    GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL,
+    MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
+use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetMessageW, PostThreadMessageW, MSG, WM_HOTKEY, WM_QUIT,
+    CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
+    MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_HOTKEY, WM_MBUTTONDOWN, WM_QUIT, WM_XBUTTONDOWN,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -62,6 +65,70 @@ pub enum Action {
     ToggleRecording,
     /// Bring the window to the front, wherever the user is.
     OpenWindow,
+}
+
+const MOUSE3: u32 = 0x04;
+const MOUSE4: u32 = 0x05;
+const MOUSE5: u32 = 0x06;
+
+thread_local! {
+    static MOUSE: RefCell<Option<(Vec<(Binding, Action)>, Sender<Action>)>> =
+        const { RefCell::new(None) };
+}
+
+// Extra held modifiers are allowed, so a bare side button still works while a game holds Shift.
+fn mouse_action(bindings: &[(Binding, Action)], key: u32, held: Modifiers) -> Option<Action> {
+    bindings
+        .iter()
+        .filter(|(b, _)| {
+            let m = b.modifiers;
+            b.key == key
+                && (!m.ctrl || held.ctrl)
+                && (!m.alt || held.alt)
+                && (!m.shift || held.shift)
+                && (!m.win || held.win)
+        })
+        .max_by_key(|(b, _)| {
+            let m = b.modifiers;
+            [m.ctrl, m.alt, m.shift, m.win].iter().filter(|on| **on).count()
+        })
+        .map(|(_, action)| *action)
+}
+
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    // SAFETY: no pointers, any virtual-key code is valid.
+    unsafe { GetAsyncKeyState(key.0 as i32) < 0 }
+}
+
+unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let key = match wparam.0 as u32 {
+            WM_MBUTTONDOWN => Some(MOUSE3),
+            WM_XBUTTONDOWN => {
+                // SAFETY: for a low-level mouse hook `lparam` points at an MSLLHOOKSTRUCT.
+                let data = unsafe { (*(lparam.0 as *const MSLLHOOKSTRUCT)).mouseData };
+                Some(if data >> 16 == 1 { MOUSE4 } else { MOUSE5 })
+            }
+            _ => None,
+        };
+        if let Some(key) = key {
+            let held = Modifiers {
+                ctrl: is_down(VK_CONTROL),
+                alt: is_down(VK_MENU),
+                shift: is_down(VK_SHIFT),
+                win: is_down(VK_LWIN) || is_down(VK_RWIN),
+            };
+            MOUSE.with_borrow(|slot| {
+                if let Some((bindings, events)) = slot {
+                    if let Some(action) = mouse_action(bindings, key, held) {
+                        let _ = events.send(action);
+                    }
+                }
+            });
+        }
+    }
+    // SAFETY: passes the event on unchanged, so the game still receives the click.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 /// Owns the hotkey thread; dropping it unregisters everything.
@@ -137,7 +204,20 @@ fn hotkey_thread(
     let thread_id = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
 
     let mut registered: Vec<(i32, Action)> = Vec::new();
-    for (index, (binding, action)) in bindings.iter().enumerate() {
+    let (mouse, keys): (Vec<_>, Vec<_>) = bindings
+        .into_iter()
+        .partition(|(binding, _)| (MOUSE3..=MOUSE5).contains(&binding.key));
+    // `RegisterHotKey` ignores mouse buttons, so those go through a low-level hook.
+    let hook = if mouse.is_empty() {
+        None
+    } else {
+        MOUSE.set(Some((mouse, events.clone())));
+        // SAFETY: the callback is a static function and this thread pumps messages for it.
+        unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) }
+            .map_err(|e| log::warn!("mouse hotkeys unavailable: {e}"))
+            .ok()
+    };
+    for (index, (binding, action)) in keys.iter().enumerate() {
         let id = index as i32 + 1;
         // SAFETY: a null window handle registers the hotkey against this
         // thread's message queue, which is what the loop below reads.
@@ -152,7 +232,7 @@ fn hotkey_thread(
         }
     }
 
-    if registered.is_empty() {
+    if registered.is_empty() && hook.is_none() {
         let _ = ready.send(Err(anyhow::anyhow!(
             "every hotkey was already registered by another application"
         )));
@@ -183,6 +263,12 @@ fn hotkey_thread(
             let _ = UnregisterHotKey(None, id);
         }
     }
+    if let Some(hook) = hook {
+        // SAFETY: the hook was installed by this thread.
+        unsafe {
+            let _ = UnhookWindowsHookEx(hook);
+        }
+    }
 }
 
 /// Virtual-key codes for the keys most likely to be bound, so configuration can
@@ -208,6 +294,9 @@ pub fn key_from_name(name: &str) -> Option<u32> {
     }
 
     match upper.as_str() {
+        "MOUSE3" => Some(MOUSE3),
+        "MOUSE4" => Some(MOUSE4),
+        "MOUSE5" => Some(MOUSE5),
         "SPACE" => Some(0x20),
         "INSERT" => Some(0x2D),
         "DELETE" => Some(0x2E),
@@ -264,6 +353,32 @@ mod tests {
             second.is_ok(),
             "the combination was still held after the first manager was dropped"
         );
+    }
+
+    #[test]
+    fn mouse_buttons_pick_the_most_specific_binding() {
+        let bare = Binding {
+            modifiers: Modifiers::default(),
+            key: MOUSE4,
+        };
+        let ctrl = Binding {
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Default::default()
+            },
+            key: MOUSE4,
+        };
+        let bindings = [(bare, Action::SaveClip), (ctrl, Action::ToggleRecording)];
+        let shift = Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        assert_eq!(mouse_action(&bindings, MOUSE4, shift), Some(Action::SaveClip));
+        assert_eq!(
+            mouse_action(&bindings, MOUSE4, ctrl.modifiers),
+            Some(Action::ToggleRecording)
+        );
+        assert_eq!(mouse_action(&bindings, MOUSE5, shift), None);
     }
 
     /// Auto-repeat must always be suppressed, or holding the key would fire

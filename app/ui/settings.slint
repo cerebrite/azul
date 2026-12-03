@@ -148,6 +148,13 @@ component HotkeyField inherits Rectangle {
     in-out property <string> text;
     in-out property <bool> recording;
     callback recorded(string, bool, bool, bool, bool) -> string;
+    function finish(result: string) {
+        if (result != "") {
+            root.text = result;
+            root.recording = false;
+            Shell.capturing-key = false;
+        }
+    }
     width: 200px;
     height: 36px;
     border-radius: 10px;
@@ -173,12 +180,7 @@ component HotkeyField inherits Rectangle {
                 Shell.capturing-key = false;
                 return EventResult.accept;
             }
-            let result = root.recorded(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
-            if (result != "") {
-                root.text = result;
-                root.recording = false;
-                Shell.capturing-key = false;
-            }
+            root.finish(root.recorded(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta));
             return EventResult.accept;
         }
         changed has-focus => {
@@ -194,6 +196,15 @@ component HotkeyField inherits Rectangle {
             root.recording = true;
             Shell.capturing-key = true;
             scope.focus();
+        }
+        pointer-event(event) => {
+            if (!root.recording || event.kind != PointerEventKind.down) {
+                return;
+            }
+            let name = event.button == PointerEventButton.middle ? "Mouse3" : event.button == PointerEventButton.back ? "Mouse4" : event.button == PointerEventButton.forward ? "Mouse5" : "";
+            if (name != "") {
+                root.finish(root.recorded(name, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta));
+            }
         }
     }
 }
