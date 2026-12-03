@@ -157,11 +157,7 @@ pub fn reveal_in_explorer(path: &Path) {
 
 /// Hands the clip to whatever the system uses to play MP4s.
 pub fn open_externally(path: &Path) {
-    // `start` is a shell builtin, so it needs a shell; the empty title argument
-    // is what stops a quoted path being taken as the window title.
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", "", &path.to_string_lossy()])
-        .spawn();
+    let _ = std::process::Command::new("explorer").arg(path).spawn();
 }
 
 #[cfg(test)]
