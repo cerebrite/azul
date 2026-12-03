@@ -1,11 +1,16 @@
 //! The clip library: what is on disk, and what each file contains.
 
 use std::fs::File;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use unravel_mux::demux::TrackKind;
 use unravel_mux::Mp4Reader;
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+/// Subfolder of the clips folder that holds edited clips.
+pub const EDITED: &str = "Edited";
 
 /// A clip on disk, described well enough to list without opening it again.
 #[derive(Debug, Clone)]
@@ -60,6 +65,14 @@ pub fn format_duration(seconds: f64) -> String {
     } else {
         format!("{minutes}:{secs:02}")
     }
+}
+
+/// Lists saved and edited clips together, newest first.
+pub fn library(directory: &Path, previous: &[ClipEntry]) -> Vec<ClipEntry> {
+    let mut clips = scan(directory, previous);
+    clips.extend(scan(&directory.join(EDITED), previous));
+    clips.sort_by_key(|clip| std::cmp::Reverse(clip.modified));
+    clips
 }
 
 /// Lists the clips in `directory`, newest first.
@@ -152,6 +165,15 @@ pub fn reveal_in_explorer(path: &Path) {
     let _ = std::process::Command::new("explorer")
         .arg("/select,")
         .arg(path)
+        .spawn();
+}
+
+/// Puts the file itself on the clipboard, so pasting attaches the clip.
+pub fn copy_to_clipboard(path: &Path) {
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", "Set-Clipboard -LiteralPath $env:UNRAVEL_CLIP"])
+        .env("UNRAVEL_CLIP", path)
+        .creation_flags(CREATE_NO_WINDOW.0)
         .spawn();
 }
 

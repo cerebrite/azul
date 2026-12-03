@@ -13,7 +13,7 @@ use windows::Win32::UI::Shell::{
     SHFILEOPSTRUCTW,
 };
 
-use super::clips::ClipEntry;
+use super::clips::{self, ClipEntry};
 use super::{editor, with_state, AppWindow, ClipItem, HomeState, Shell, State};
 
 const MONTHS: [&str; 12] = [
@@ -75,6 +75,10 @@ impl Home {
         self.clips.set_vec(items);
     }
 
+    pub fn forget(&mut self, path: &Path) {
+        self.cache.remove(path);
+    }
+
     fn thumb_ready(&mut self, path: PathBuf, pixels: Option<SharedPixelBuffer<Rgba8Pixel>>) {
         self.pending.remove(&path);
         let Some(pixels) = pixels else {
@@ -103,6 +107,8 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
         recycle(Path::new(path.as_str()));
         deleting.borrow_mut().rescan();
     });
+    home.on_copy_clip(|path| clips::copy_to_clipboard(Path::new(path.as_str())));
+    home.on_reveal_clip(|path| clips::reveal_in_explorer(Path::new(path.as_str())));
     home.on_open_clip(move |path| {
         let window = weak.unwrap();
         editor::open(&window, &state, Path::new(path.as_str()));
@@ -110,7 +116,7 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
     });
 }
 
-fn recycle(path: &Path) {
+pub fn recycle(path: &Path) -> bool {
     let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
     let mut operation = SHFILEOPSTRUCTW {
         wFunc: FO_DELETE,
@@ -118,9 +124,7 @@ fn recycle(path: &Path) {
         fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
         ..Default::default()
     };
-    unsafe {
-        SHFileOperationW(&mut operation);
-    }
+    unsafe { SHFileOperationW(&mut operation) == 0 }
 }
 
 fn decode(path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {

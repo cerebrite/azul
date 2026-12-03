@@ -67,7 +67,7 @@ impl State {
     }
 
     pub fn rescan(&mut self) {
-        self.clips = clips::scan(&self.config.output.directory, &self.clips);
+        self.clips = clips::library(&self.config.output.directory, &self.clips);
         self.home.refresh(&self.clips);
     }
 

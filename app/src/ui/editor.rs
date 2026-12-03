@@ -1,10 +1,12 @@
 use std::cell::RefCell;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use anyhow::{ensure, Result};
 use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode,
     VecModel,
@@ -13,7 +15,9 @@ use unravel_core::trim::{self, Segment};
 use unravel_core::{waveform, FrameDecoder};
 
 use super::player::{format_time, Player};
-use super::{with_state, AppWindow, EditorState, LaneItem, PieceItem, State, ThumbItem};
+use super::{
+    clips, home, with_state, AppWindow, EditorState, LaneItem, PieceItem, Shell, State, ThumbItem,
+};
 
 const THUMB_PITCH: f32 = 94.0;
 const HANDLE: f32 = 16.0;
@@ -90,15 +94,26 @@ fn pixels(frame: unravel_core::PreviewFrame) -> SharedPixelBuffer<Rgba8Pixel> {
     buffer
 }
 
-fn output_path(directory: &Path, source: &Path) -> PathBuf {
-    let stem = source.file_stem().unwrap().to_string_lossy();
-    (1..)
-        .map(|n| match n {
-            1 => directory.join(format!("{stem}_edit.mp4")),
-            n => directory.join(format!("{stem}_edit{n}.mp4")),
-        })
-        .find(|path| !path.exists())
-        .unwrap()
+fn overwrite(
+    source: &Path,
+    output: &Path,
+    segments: &[Segment],
+    keep: &[bool],
+) -> Result<unravel_core::ClipInfo> {
+    let staging = output.with_extension("tmp");
+    std::fs::create_dir_all(output.parent().unwrap())?;
+    let modified = std::fs::metadata(source)?.modified()?;
+    let info = trim::export(source, &staging, segments, keep)?;
+    File::options()
+        .write(true)
+        .open(&staging)?
+        .set_modified(modified)?;
+    ensure!(
+        home::recycle(source),
+        "could not move the original to the Recycle Bin"
+    );
+    std::fs::rename(&staging, output)?;
+    Ok(info)
 }
 
 impl Editor {
@@ -415,9 +430,13 @@ impl Editor {
         self.player = Player::new();
     }
 
-    fn export(&self) {
+    fn export(&mut self) {
+        self.go_home();
+        self.window.unwrap().global::<Shell>().set_view(0);
         let directory = self.state.borrow().config.output.directory.clone();
-        let output = output_path(&directory, &self.path);
+        let output = directory
+            .join(clips::EDITED)
+            .join(self.path.file_name().unwrap());
         let source = self.path.clone();
         let segments: Vec<Segment> = self
             .now
@@ -431,7 +450,7 @@ impl Editor {
         std::thread::Builder::new()
             .name("unravel-export".into())
             .spawn(move || {
-                let result = trim::export(&source, &output, &segments, &keep);
+                let result = overwrite(&source, &output, &segments, &keep);
                 let name = output
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
@@ -445,6 +464,7 @@ impl Editor {
                             ),
                             Err(e) => state.toast("Export failed", format!("{e:#}")),
                         }
+                        state.home.forget(&output);
                         state.rescan();
                     })
                 });

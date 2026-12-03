@@ -19,6 +19,45 @@ export global HomeState {
     in-out property <[ClipItem]> clips;
     callback open-clip(string);
     callback delete-clip(string);
+    callback copy-clip(string);
+    callback reveal-clip(string);
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <color> tint: Palette.i700;
+    callback clicked();
+    x: 3px;
+    width: 134px;
+    height: 36px;
+    border-radius: 8px;
+    background: touch.has-hover ? Palette.i100 : transparent;
+    Text {
+        x: 12px;
+        y: 0px;
+        height: parent.height;
+        text: root.glyph;
+        font-family: Icons.regular;
+        font-size: 16px;
+        color: root.tint;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 38px;
+        y: 0px;
+        height: parent.height;
+        text: root.label;
+        font-size: 14px;
+        color: root.tint;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
 }
 
 component ClipCard inherits Rectangle {
@@ -89,43 +128,35 @@ component ClipCard inherits Rectangle {
         x: root.menu-x;
         y: root.menu-y;
         width: 140px;
-        height: 42px;
+        height: 114px;
         Rectangle {
             background: Palette.i50;
             border-width: 1px;
             border-color: Palette.i200;
             border-radius: 10px;
-            Rectangle {
-                x: 3px;
+            MenuRow {
                 y: 3px;
-                width: parent.width - 6px;
-                height: 36px;
-                border-radius: 8px;
-                background: remove.has-hover ? Palette.i100 : transparent;
-                Text {
-                    x: 12px;
-                    y: 0px;
-                    height: parent.height;
-                    text: Icons.trash;
-                    font-family: Icons.regular;
-                    font-size: 16px;
-                    color: #E5484D;
-                    vertical-alignment: center;
+                glyph: Icons.copy;
+                label: "Copy clip";
+                clicked => {
+                    HomeState.copy-clip(root.item.path);
                 }
-                Text {
-                    x: 38px;
-                    y: 0px;
-                    height: parent.height;
-                    text: "Delete";
-                    font-size: 14px;
-                    color: #E5484D;
-                    vertical-alignment: center;
+            }
+            MenuRow {
+                y: 39px;
+                glyph: Icons.folder-open;
+                label: "Open folder";
+                clicked => {
+                    HomeState.reveal-clip(root.item.path);
                 }
-                remove := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        HomeState.delete-clip(root.item.path);
-                    }
+            }
+            MenuRow {
+                y: 75px;
+                glyph: Icons.trash;
+                label: "Delete";
+                tint: #E5484D;
+                clicked => {
+                    HomeState.delete-clip(root.item.path);
                 }
             }
         }
