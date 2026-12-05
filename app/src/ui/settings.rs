@@ -424,6 +424,9 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             let mut state = state.borrow_mut();
             set_choice(&mut state.config, &key, index as usize);
             persist(&state);
+            if key.starts_with("capture.") {
+                state.restart_recorder();
+            }
             let window = weak.unwrap();
             let section = window.global::<SettingsState>().get_section();
             show(&window, &state.config, section);

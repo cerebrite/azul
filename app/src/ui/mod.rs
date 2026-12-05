@@ -98,6 +98,19 @@ impl State {
         }
     }
 
+    pub fn restart_recorder(&mut self) {
+        if let Some(mut recorder) = self.recorder.take() {
+            recorder.stop();
+        }
+        match Recorder::start(self.config.clone()) {
+            Ok(recorder) => {
+                forward(recorder.events.clone(), State::on_event);
+                self.recorder = Some(recorder);
+            }
+            Err(e) => self.toast("Capture failed", format!("{e:#}")),
+        }
+    }
+
     pub fn show_window(&mut self) {
         let window = self.window.unwrap();
         window.show().unwrap();

@@ -199,7 +199,7 @@ pub enum CaptureMode {
     Game,
 }
 
-pub const SUPPORTED_GAMES: &[&str] = &["RobloxPlayerBeta.exe"];
+pub const SUPPORTED_GAMES: &[&str] = &["RobloxPlayerBeta.exe", "DeadByDaylight-Win64-Shipping.exe", "RobloxStudioBeta.exe"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
