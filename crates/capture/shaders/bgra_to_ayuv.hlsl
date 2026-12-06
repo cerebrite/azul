@@ -28,10 +28,14 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    // Clamp so a picture padded past the captured size reads the edge pixel
-    // rather than returning black.
-    uint2 clamped = min(id.xy, SourceSize - 1);
-    float3 rgb = Source[clamped].rgb;
+    float2 src = (float2(id.xy) + 0.5) * float2(SourceSize) / float2(OutputSize) - 0.5;
+    src = clamp(src, 0.0, float2(SourceSize) - 1.0);
+    uint2 p0 = (uint2)floor(src);
+    uint2 p1 = min(p0 + 1, SourceSize - 1);
+    float2 f = src - float2(p0);
+    float3 top = lerp(Source[p0].rgb, Source[uint2(p1.x, p0.y)].rgb, f.x);
+    float3 bot = lerp(Source[uint2(p0.x, p1.y)].rgb, Source[p1].rgb, f.x);
+    float3 rgb = lerp(top, bot, f.y);
 
     float y = dot(rgb, LumaCoef.rgb);
     float u = (rgb.b - y) * ChromaCoef.x;

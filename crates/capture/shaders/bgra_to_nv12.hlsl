@@ -25,10 +25,14 @@ cbuffer Params : register(b0)
 
 float3 LoadPixel(uint2 pos)
 {
-    // Clamp so odd capture sizes padded up to even planes read the edge pixel
-    // instead of returning black, which would fringe the right/bottom border.
-    uint2 clamped = min(pos, SourceSize - 1);
-    return Source[clamped].rgb;
+    float2 src = (float2(pos) + 0.5) * float2(SourceSize) / float2(LumaSize) - 0.5;
+    src = clamp(src, 0.0, float2(SourceSize) - 1.0);
+    uint2 p0 = (uint2)floor(src);
+    uint2 p1 = min(p0 + 1, SourceSize - 1);
+    float2 f = src - float2(p0);
+    float3 top = lerp(Source[p0].rgb, Source[uint2(p1.x, p0.y)].rgb, f.x);
+    float3 bot = lerp(Source[uint2(p0.x, p1.y)].rgb, Source[p1].rgb, f.x);
+    return lerp(top, bot, f.y);
 }
 
 float RgbToLuma(float3 rgb)

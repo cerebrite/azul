@@ -245,8 +245,8 @@ impl Converter {
     /// Returns the index of the surface written, which the caller pairs with
     /// the matching registered encoder resource.
     ///
-    /// The source may be smaller or larger than the output; the shader clamps
-    /// reads, so a mismatch crops rather than reading out of bounds.
+    /// The source may be smaller or larger than the output; the shader scales
+    /// the whole frame to fit with bilinear sampling.
     pub fn convert(&mut self, device: &D3dDevice, source: &ID3D11Texture2D) -> Result<usize> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: `source` is a live texture supplied by the caller.
