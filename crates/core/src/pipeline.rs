@@ -5,7 +5,6 @@
 //! context. Commands arrive over a channel and are handled between frames.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -74,7 +73,6 @@ pub struct Stats {
     pub audio_buffered_bytes: usize,
     /// Seconds elapsed in the manual recording, if one is running.
     pub recording_secs: Option<f64>,
-    pub buffer_paused: bool,
     /// Which audio tracks are muted, in configuration order.
     pub muted_tracks: Vec<bool>,
     pub track_names: Vec<String>,
@@ -85,7 +83,6 @@ pub struct Recorder {
     commands: Sender<Command>,
     pub events: Receiver<Event>,
     handle: Option<JoinHandle<()>>,
-    paused: Arc<AtomicBool>,
 }
 
 impl Recorder {
@@ -94,13 +91,11 @@ impl Recorder {
         let (commands, command_rx) = unbounded();
         let (events, event_rx) = unbounded();
         let (ready, ready_rx) = bounded(1);
-        let paused = Arc::new(AtomicBool::new(false));
-        let thread_paused = paused.clone();
 
         let handle = thread::Builder::new()
             .name("azul-capture".into())
             .spawn(move || {
-                if let Err(e) = drive(config, &thread_paused, command_rx, events.clone(), ready) {
+                if let Err(e) = drive(config, command_rx, events.clone(), ready) {
                     log::error!("capture pipeline stopped: {e:#}");
                     let _ = events.send(Event::Failed(format!("{e:#}")));
                 }
@@ -117,7 +112,6 @@ impl Recorder {
             commands,
             events: event_rx,
             handle: Some(handle),
-            paused,
         })
     }
 
@@ -127,10 +121,6 @@ impl Recorder {
 
     pub fn toggle_recording(&self) {
         let _ = self.commands.send(Command::ToggleRecording);
-    }
-
-    pub fn set_buffer_paused(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Relaxed);
     }
 
     pub fn set_track_muted(&self, index: usize, muted: bool) {
@@ -153,7 +143,6 @@ impl Drop for Recorder {
 
 fn drive(
     config: Config,
-    paused: &AtomicBool,
     commands: Receiver<Command>,
     events: Sender<Event>,
     ready: Sender<Result<()>>,
@@ -184,7 +173,7 @@ fn drive(
         let error = match pipeline.take().map_or_else(|| setup(&config), Ok) {
             Ok(p) => {
                 setup_failed = false;
-                match run(&config, p, paused, &commands, &events) {
+                match run(&config, p, &commands, &events) {
                     Ok(true) => return Ok(()),
                     Ok(false) => continue,
                     Err(e) => Some(e),
@@ -221,7 +210,6 @@ fn game_window() -> Option<targets::WindowInfo> {
 fn run(
     config: &Config,
     mut pipeline: Pipeline,
-    paused: &AtomicBool,
     commands: &Receiver<Command>,
     events: &Sender<Event>,
 ) -> Result<bool> {
@@ -268,11 +256,6 @@ fn run(
             Err(TryRecvError::Disconnected) => break,
         }
 
-        let now_paused = paused.load(Ordering::Relaxed);
-        if pipeline.buffer_paused && !now_paused {
-            pipeline.ring.clear();
-        }
-        pipeline.buffer_paused = now_paused;
         next_tick += frame_interval;
         match pipeline.tick() {
             Ok(bytes) => bytes_since_stats += bytes,
@@ -315,7 +298,6 @@ fn run(
                     .recording
                     .as_ref()
                     .map(|r| r.duration_secs(now_100ns())),
-                buffer_paused: pipeline.buffer_paused,
                 muted_tracks: pipeline.audio.iter().map(|c| c.track.is_muted()).collect(),
                 track_names: pipeline.audio.iter().map(|c| c.track.name.clone()).collect(),
             }));
@@ -482,7 +464,6 @@ struct Pipeline {
     recording: Option<Recording>,
     /// Set while waiting for the keyframe that a new recording must start on.
     recording_pending_keyframe: bool,
-    buffer_paused: bool,
     /// A save waiting for footage from after the hotkey was pressed: the
     /// moment it was pressed, and the moment the clip should end.
     pending_save: Option<(i64, i64)>,
@@ -553,18 +534,13 @@ impl Pipeline {
                 }
             }
 
-            // Pausing stops the buffer filling but leaves capture and encoding
-            // running, so resuming is instant rather than restarting the
-            // encoder.
-            if !self.buffer_paused {
-                self.ring.push(StoredPacket {
-                    data: packet.data,
-                    pts: packet.pts,
-                    dts: packet.dts,
-                    is_keyframe: packet.is_keyframe,
-                    wall_100ns,
-                });
-            }
+            self.ring.push(StoredPacket {
+                data: packet.data,
+                pts: packet.pts,
+                dts: packet.dts,
+                is_keyframe: packet.is_keyframe,
+                wall_100ns,
+            });
         }
 
         self.poll_audio(now);
@@ -735,7 +711,7 @@ impl Pipeline {
         // Waiting on the buffer's own clock rather than the wall clock means a
         // stalled pipeline delays the save instead of truncating the clip.
         let newest = self.ring.newest_wall_100ns().unwrap_or(0);
-        if newest < deadline && !self.buffer_paused {
+        if newest < deadline {
             return Ok(None);
         }
         self.pending_save = None;
@@ -867,7 +843,6 @@ fn setup(config: &Config) -> Result<Pipeline> {
         name,
         recording: None,
         recording_pending_keyframe: false,
-        buffer_paused: false,
         pending_save: None,
         encoder_config,
         last_surface: None,

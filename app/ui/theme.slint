@@ -44,12 +44,10 @@ export global Icons {
 export global Shell {
     in-out property <int> view: 0;
     in-out property <bool> recording;
-    in-out property <bool> replay-on: true;
     in-out property <bool> capturing-key;
     callback save-clip();
     callback toggle-recording();
     callback open-folder();
-    callback set-replay(bool);
     callback quit();
     callback hide-window();
     callback drag-window();

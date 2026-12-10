@@ -180,7 +180,7 @@ component HomePage inherits Flickable {
 }
 
 component MainBar inherits MenuBarFrame {
-    width: 373px;
+    width: 331px;
     MenuButton {
         x: 12px;
         y: 12px;
@@ -234,21 +234,12 @@ component MainBar inherits MenuBarFrame {
             Shell.open-folder();
         }
     }
-    Toggle {
-        x: 270px;
-        y: 22px;
-        checked: Shell.replay-on;
-        toggled => {
-            Shell.replay-on = !Shell.replay-on;
-            Shell.set-replay(Shell.replay-on);
-        }
-    }
     MenuSeparator {
-        x: 312px;
+        x: 270px;
         y: 20px;
     }
     MenuButton {
-        x: 321px;
+        x: 279px;
         y: 12px;
         glyph: Icons.sign-out;
         glyph-color: Palette.i700;

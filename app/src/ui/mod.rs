@@ -139,7 +139,6 @@ impl State {
         }
         match Recorder::start(self.config.clone()) {
             Ok(recorder) => {
-                recorder.set_buffer_paused(!self.window.unwrap().global::<Shell>().get_replay_on());
                 forward(recorder.events.clone(), State::on_event);
                 self.recorder = Some(recorder);
             }
@@ -287,14 +286,6 @@ fn bind(window: &AppWindow, state: &Rc<RefCell<State>>) {
     shell.on_open_folder({
         let state = state.clone();
         move || clips::open_externally(&state.borrow().config.output.directory)
-    });
-    shell.on_set_replay({
-        let state = state.clone();
-        move |on| {
-            if let Some(recorder) = &state.borrow().recorder {
-                recorder.set_buffer_paused(!on);
-            }
-        }
     });
     shell.on_quit({
         let state = state.clone();
