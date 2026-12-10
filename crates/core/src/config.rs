@@ -215,12 +215,16 @@ pub const SUPPORTED_GAMES: &[Game] = &[
     Game {
         process: "DeadByDaylight-Win64-Shipping.exe",
         name: "Dead by Daylight",
-        art: "dbd",
+        art: "deadbydaylight",
     },
     Game {
         process: "RobloxStudioBeta.exe",
         name: "Roblox Studio",
-        art: "roblox_studio",
+        art: "robloxstudio",
+    },    Game {
+        process: "Cyberpunk2077.exe",
+        name: "Cyberpunk 2077",
+        art: "cyberpunk2077",
     },
 ];
 
