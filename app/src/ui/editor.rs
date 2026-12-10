@@ -72,6 +72,7 @@ struct Editor {
     fps: f64,
     duration: f64,
     height: f32,
+    video_height: u32,
     now: Snapshot,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
@@ -195,12 +196,15 @@ fn notify(title: impl Into<String>, detail: impl Into<String>) {
     let _ = slint::invoke_from_event_loop(move || with_state(|state| state.toast(title, detail)));
 }
 
-fn post_file(path: &Path, domain: &str, fps: f64, height: f32) {
+fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let meta = Meta {
         game: home::parse(&stem).0,
-        fps: fps.round() as u32,
-        height: height as u32,
+        fps: [24, 25, 30, 48, 50, 60, 72, 90, 120, 144, 165, 240]
+            .into_iter()
+            .find(|&n| (fps - n as f64).abs() <= n as f64 * 0.03)
+            .unwrap_or(fps.round() as u32),
+        height,
     };
     let Ok(bytes) = std::fs::metadata(path).map(|m| m.len()) else {
         return notify("Upload failed", "Could not read the clip");
@@ -225,7 +229,7 @@ fn post_file(path: &Path, domain: &str, fps: f64, height: f32) {
 }
 
 impl Editor {
-    fn open(&mut self, path: &Path, duration: f64, frames: usize, height: f32) {
+    fn open(&mut self, path: &Path, duration: f64, frames: usize, height: f32, video_height: u32) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         let id = self.generation.load(Ordering::SeqCst);
         self.timer.stop();
@@ -239,6 +243,7 @@ impl Editor {
             60.0
         };
         self.height = height;
+        self.video_height = video_height;
         self.tracks = trim::audio_tracks(path).unwrap_or_default();
         self.peaks = vec![Vec::new(); self.tracks.len()];
         self.now = Snapshot {
@@ -610,7 +615,7 @@ impl Editor {
             return self.export(true);
         }
         let (path, domain) = (self.path.clone(), self.domain());
-        let (fps, height) = (self.fps, self.height);
+        let (fps, height) = (self.fps, self.video_height);
         std::thread::Builder::new()
             .name("azul-post".into())
             .spawn(move || {
@@ -628,7 +633,7 @@ impl Editor {
             .join(clips::EDITED)
             .join(self.path.file_name().unwrap());
         let domain = self.domain();
-        let (fps, height) = (self.fps, self.height);
+        let (fps, height) = (self.fps, self.video_height);
         let source = self.path.clone();
         let segments: Vec<Segment> = self
             .now
@@ -688,6 +693,7 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
         fps: 60.0,
         duration: 0.0,
         height: 0.0,
+        video_height: 0,
         now: Snapshot::default(),
         undo: Vec::new(),
         redo: Vec::new(),
@@ -729,18 +735,20 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
 }
 
 pub fn open(window: &AppWindow, state: &Rc<RefCell<State>>, path: &Path) {
-    let (duration, frames) = state
+    let (duration, frames, video_height) = state
         .borrow()
         .clips
         .iter()
         .find(|clip| clip.path == path)
         .and_then(|clip| clip.details.as_ref())
-        .map_or((0.0, 0), |details| (details.duration_secs, details.frames));
+        .map_or((0.0, 0, 0), |details| {
+            (details.duration_secs, details.frames, details.height as u32)
+        });
     let size = window
         .window()
         .size()
         .to_logical(window.window().scale_factor());
-    with_editor(|editor| editor.open(path, duration, frames, size.height - 120.0));
+    with_editor(|editor| editor.open(path, duration, frames, size.height - 120.0, video_height));
 }
 
 #[cfg(test)]
