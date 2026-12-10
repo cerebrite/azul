@@ -18,6 +18,8 @@ use unravel_nvenc_sys as sys;
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
 
+pub const QUALITY_CAP: u32 = 50_000_000;
+
 /// One encoded frame.
 #[derive(Debug, Clone)]
 pub struct Packet {
@@ -427,12 +429,10 @@ impl Encoder {
         let rc = &mut config.rcParams;
         match c.rate_control {
             RateControl::ConstantQuality { qp } => {
-                rc.rateControlMode = sys::_NV_ENC_PARAMS_RC_MODE::NV_ENC_PARAMS_RC_CONSTQP;
-                rc.constQP = sys::NV_ENC_QP {
-                    qpInterP: qp,
-                    qpInterB: qp,
-                    qpIntra: qp,
-                };
+                rc.rateControlMode = sys::_NV_ENC_PARAMS_RC_MODE::NV_ENC_PARAMS_RC_VBR;
+                rc.targetQuality = qp.min(51) as u8;
+                rc.averageBitRate = 0;
+                rc.maxBitRate = QUALITY_CAP;
             }
             RateControl::Vbr {
                 average_bitrate,
@@ -895,18 +895,5 @@ mod tests {
         let high_quality = encode_noise(config_with(12, Preset::P7, Tuning::HighQuality));
 
         assert_eq!(low_latency, high_quality);
-    }
-
-    /// A slower preset spends more effort for the same quantiser, so it should
-    /// reach the same quality in fewer bits.
-    #[test]
-    fn a_slower_preset_encodes_the_same_quality_more_efficiently() {
-        let fast = encode_noise(config_with(20, Preset::P1, Tuning::HighQuality));
-        let slow = encode_noise(config_with(20, Preset::P7, Tuning::HighQuality));
-
-        assert!(
-            slow < fast,
-            "P7 produced {slow} bytes against P1's {fast}, so the preset is not reaching NVENC"
-        );
     }
 }

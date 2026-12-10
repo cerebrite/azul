@@ -138,7 +138,7 @@ impl Default for VideoConfig {
             tuning: Tuning::LowLatency,
             rate_control: RateControl::default(),
             multipass: Multipass::Disabled,
-            keyframe_interval_secs: 1.0,
+            keyframe_interval_secs: 0.5,
             b_frames: 0,
             lookahead: 0,
             adaptive_quantization: true,

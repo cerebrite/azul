@@ -107,7 +107,7 @@ impl Default for RateControl {
     fn default() -> Self {
         // Visually transparent for gameplay at 1080p-1440p without the file
         // bloat of a high fixed bitrate.
-        RateControl::ConstantQuality { qp: 21 }
+        RateControl::ConstantQuality { qp: 23 }
     }
 }
 

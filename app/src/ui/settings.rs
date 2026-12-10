@@ -154,7 +154,7 @@ fn set_choice(config: &mut Config, key: &str, i: usize) {
             let current = rate_index(config);
             if current != i {
                 config.video.rate_control = match i {
-                    0 => RateControl::ConstantQuality { qp: 21 },
+                    0 => RateControl::ConstantQuality { qp: 23 },
                     1 => RateControl::Vbr {
                         average_bitrate: 20_000_000,
                         max_bitrate: 40_000_000,
