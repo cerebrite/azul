@@ -195,7 +195,8 @@ pub fn export(
     // the video cuts actually landed on rather than the ones asked for.
     let mut ranges: Vec<(usize, usize, f64, f64)> = Vec::new();
     for segment in segments.iter().filter(|s| s.duration() > 0.0) {
-        let start_index = keyframe_at_or_before(video, segment.start);
+        let start_index = keyframe_at_or_before(video, segment.start)
+            .max(ranges.last().map_or(0, |r| r.1));
         let end_index = sample_at_or_after(video, segment.end).unwrap_or(video.samples.len());
         if end_index <= start_index {
             continue;
@@ -753,6 +754,26 @@ mod tests {
                 "a gap opened in the audio timeline"
             );
         }
+
+        let _ = std::fs::remove_file(source);
+        let _ = std::fs::remove_file(output);
+    }
+
+    #[test]
+    fn adjacent_pieces_do_not_repeat_footage() {
+        let dir = temp_dir();
+        let source = dir.join("adjacent_source.mp4");
+        let output = dir.join("adjacent_output.mp4");
+        write_source(&source);
+
+        let info = export(
+            &source,
+            &output,
+            &[Segment::new(0.0, 3.5), Segment::new(3.5, 6.0)],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(info.frames, 360);
 
         let _ = std::fs::remove_file(source);
         let _ = std::fs::remove_file(output);
