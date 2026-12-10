@@ -268,7 +268,11 @@ fn run(
             Err(TryRecvError::Disconnected) => break,
         }
 
-        pipeline.buffer_paused = paused.load(Ordering::Relaxed);
+        let now_paused = paused.load(Ordering::Relaxed);
+        if pipeline.buffer_paused && !now_paused {
+            pipeline.ring.clear();
+        }
+        pipeline.buffer_paused = now_paused;
         next_tick += frame_interval;
         match pipeline.tick() {
             Ok(bytes) => bytes_since_stats += bytes,
@@ -731,7 +735,7 @@ impl Pipeline {
         // Waiting on the buffer's own clock rather than the wall clock means a
         // stalled pipeline delays the save instead of truncating the clip.
         let newest = self.ring.newest_wall_100ns().unwrap_or(0);
-        if newest < deadline {
+        if newest < deadline && !self.buffer_paused {
             return Ok(None);
         }
         self.pending_save = None;
