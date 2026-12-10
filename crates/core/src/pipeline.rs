@@ -317,6 +317,7 @@ fn run(
             bytes_since_stats = 0;
             last_stats = now;
             pipeline.retarget_audio();
+            pipeline.join_missing_audio(config);
             if config.capture.mode == CaptureMode::Game && game_window().is_none() {
                 stopped = false;
                 break;
@@ -384,9 +385,9 @@ fn source_pid(source: &AudioSource) -> Option<u32> {
 /// A source that cannot start is reported and skipped. A missing microphone, or
 /// a game that is not running yet, must not stop the replay buffer, which is
 /// the part the user actually depends on.
-fn start_audio(config: &Config, game: Option<String>) -> Vec<AudioChannel> {
+fn start_audio(config: &Config, game: Option<String>) -> (Vec<AudioChannel>, Vec<AudioTrackConfig>) {
     if !config.audio.enabled {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
 
     let tracks: Vec<AudioTrackConfig> = match game {
@@ -416,33 +417,40 @@ fn start_audio(config: &Config, game: Option<String>) -> Vec<AudioChannel> {
     };
 
     let mut channels = Vec::new();
-    for wanted in &tracks {
-        let pid = source_pid(&wanted.source);
-        match AudioTrack::new(wanted.name.clone(), wanted.source.clone(), wanted.bitrate) {
-            Ok(track) => {
-                let config_bytes = track.audio_specific_config().unwrap_or_default();
-                log::info!(
-                    "audio track {:?} at {} Hz from {:?}",
-                    wanted.name,
-                    track.sample_rate(),
-                    wanted.source
-                );
-                channels.push(AudioChannel {
-                    track,
-                    ring: AudioRing::new(
-                        config.buffer.effective_length_secs(),
-                        config.memory_limit_bytes() / 8,
-                    ),
-                    config: config_bytes,
-                    source: wanted.source.clone(),
-                    bitrate: wanted.bitrate,
-                    pid,
-                });
+    let mut missing = Vec::new();
+    for wanted in tracks {
+        match open_channel(config, &wanted) {
+            Ok(channel) => channels.push(channel),
+            Err(e) => {
+                log::warn!("audio track {:?} unavailable: {e:#}", wanted.name);
+                missing.push(wanted);
             }
-            Err(e) => log::warn!("audio track {:?} unavailable: {e:#}", wanted.name),
         }
     }
-    channels
+    (channels, missing)
+}
+
+fn open_channel(config: &Config, wanted: &AudioTrackConfig) -> Result<AudioChannel> {
+    let pid = source_pid(&wanted.source);
+    let track = AudioTrack::new(wanted.name.clone(), wanted.source.clone(), wanted.bitrate)?;
+    let config_bytes = track.audio_specific_config().unwrap_or_default();
+    log::info!(
+        "audio track {:?} at {} Hz from {:?}",
+        wanted.name,
+        track.sample_rate(),
+        wanted.source
+    );
+    Ok(AudioChannel {
+        track,
+        ring: AudioRing::new(
+            config.buffer.effective_length_secs(),
+            config.memory_limit_bytes() / 8,
+        ),
+        config: config_bytes,
+        source: wanted.source.clone(),
+        bitrate: wanted.bitrate,
+        pid,
+    })
 }
 
 struct Pipeline {
@@ -452,6 +460,7 @@ struct Pipeline {
     encoder: Encoder,
     ring: PacketRing,
     audio: Vec<AudioChannel>,
+    missing_audio: Vec<AudioTrackConfig>,
     game: Option<&'static Game>,
     name: String,
     recording: Option<Recording>,
@@ -654,6 +663,20 @@ impl Pipeline {
         }
     }
 
+    fn join_missing_audio(&mut self, config: &Config) {
+        if self.recording.is_some() {
+            return;
+        }
+        let mut still_missing = Vec::new();
+        for wanted in std::mem::take(&mut self.missing_audio) {
+            match open_channel(config, &wanted) {
+                Ok(channel) => self.audio.push(channel),
+                Err(_) => still_missing.push(wanted),
+            }
+        }
+        self.missing_audio = still_missing;
+    }
+
     fn flush_audio(&mut self) {
         for channel in &mut self.audio {
             if let Ok(packets) = channel.track.finish() {
@@ -811,6 +834,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
         .and_then(|process| std::path::Path::new(process).file_stem())
         .map_or_else(|| "Desktop".to_string(), |stem| stem.to_string_lossy().into_owned());
 
+    let (audio, missing_audio) = start_audio(config, game);
     let ring = PacketRing::new(
         encoder_config.fps_numerator,
         config.buffer.effective_length_secs(),
@@ -823,7 +847,8 @@ fn setup(config: &Config) -> Result<Pipeline> {
         converter,
         encoder,
         ring,
-        audio: start_audio(config, game),
+        audio,
+        missing_audio,
         game: known,
         name,
         recording: None,
