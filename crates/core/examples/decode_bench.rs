@@ -1,11 +1,11 @@
 //! Times sequential decoding, which is what the editor does while playing.
 //!
-//! `cargo run -p unravel-core --example decode_bench -- clip.mp4 120`
+//! `cargo run -p azul-core --example decode_bench -- clip.mp4 120`
 
 use std::time::Instant;
 
 use anyhow::{bail, Result};
-use unravel_core::preview::FrameDecoder;
+use azul_core::preview::FrameDecoder;
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);

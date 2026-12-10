@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{bail, Result};
-use unravel_core::preview::{keyframe_times, FrameDecoder};
+use azul_core::preview::{keyframe_times, FrameDecoder};
 
 fn main() -> Result<()> {
     let Some(path) = std::env::args().nth(1) else {

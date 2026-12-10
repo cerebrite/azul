@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender, TryRecvError};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
-use unravel_audio::Playback;
-use unravel_core::waveform::RATE;
-use unravel_core::preview::{FrameDecoder, PreviewFrame};
+use azul_audio::Playback;
+use azul_core::waveform::RATE;
+use azul_core::preview::{FrameDecoder, PreviewFrame};
 
 const PREVIEW_HEIGHT: u32 = 400;
 const QUEUE_DEPTH: usize = 3;
@@ -227,7 +227,7 @@ fn spawn_decoder(path: PathBuf) -> Decoding {
     let (frames, frame_rx) = bounded::<Message>(QUEUE_DEPTH);
 
     let handle = std::thread::Builder::new()
-        .name("unravel-preview".into())
+        .name("azul-preview".into())
         .spawn(move || decode_loop(path, request_rx, frames))
         .ok();
 

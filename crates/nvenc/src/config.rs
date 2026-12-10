@@ -4,7 +4,7 @@
 //! hidden behind a "quality" slider, but the defaults are chosen for a replay
 //! buffer: low latency, self-contained keyframes, and no frame reordering.
 
-use unravel_nvenc_sys as sys;
+use azul_nvenc_sys as sys;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

@@ -14,7 +14,7 @@ use std::ffi::c_void;
 use std::ptr;
 
 use anyhow::{bail, Context, Result};
-use unravel_nvenc_sys as sys;
+use azul_nvenc_sys as sys;
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
 
@@ -676,7 +676,7 @@ fn open_session(nvenc: &sys::NvEnc, device: &ID3D11Device) -> Result<sys::Encode
 #[cfg(test)]
 mod tests {
     use super::*;
-    use unravel_capture::{Chroma, ColorSettings, Converter, D3dDevice};
+    use azul_capture::{Chroma, ColorSettings, Converter, D3dDevice};
     use windows::Win32::Graphics::Direct3D11::{
         D3D11_BIND_SHADER_RESOURCE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
         D3D11_USAGE_IMMUTABLE,

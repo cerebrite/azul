@@ -1,20 +1,20 @@
 ﻿[package]
-name = "unravel"
+name = "azul"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "A replay buffer that does nothing else."
 
 [[bin]]
-name = "unravelclip"
+name = "azul"
 path = "src/main.rs"
 
 [dependencies]
-unravel-core = { workspace = true }
-unravel-capture = { workspace = true }
-unravel-mux = { workspace = true }
-unravel-audio = { workspace = true }
-unravel-nvenc = { workspace = true }
+azul-core = { workspace = true }
+azul-capture = { workspace = true }
+azul-mux = { workspace = true }
+azul-audio = { workspace = true }
+azul-nvenc = { workspace = true }
 anyhow = { workspace = true }
 log = { workspace = true }
 env_logger = { workspace = true }

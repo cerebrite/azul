@@ -1,17 +1,17 @@
 //! Smoke test: capture the primary display for two seconds and report what the
 //! pipeline actually saw.
 //!
-//! `cargo run -p unravel-capture --example capture_probe`
+//! `cargo run -p azul-capture --example capture_probe`
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
-use unravel_capture::{targets, CaptureOptions, Capturer, D3dDevice};
+use azul_capture::{targets, CaptureOptions, Capturer, D3dDevice};
 use windows::Win32::Graphics::Direct3D11::D3D11_TEXTURE2D_DESC;
 
 fn main() -> Result<()> {
-    if !unravel_capture::is_supported() {
+    if !azul_capture::is_supported() {
         bail!("Windows Graphics Capture is not supported on this system");
     }
 

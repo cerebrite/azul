@@ -1,5 +1,5 @@
 use slint::platform::Key;
-use unravel_core::config::HotkeyBinding;
+use azul_core::config::HotkeyBinding;
 
 const NAMED: [(Key, &str); 6] = [
     (Key::Insert, "Insert"),
@@ -60,7 +60,7 @@ mod tests {
             ("\u{7f}", "Delete"),
         ] {
             assert_eq!(key_name(text).as_deref(), Some(name));
-            assert!(unravel_core::hotkey::key_from_name(name).is_some());
+            assert!(azul_core::hotkey::key_from_name(name).is_some());
         }
     }
 

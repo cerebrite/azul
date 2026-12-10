@@ -5,8 +5,8 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use unravel_mux::demux::TrackKind;
-use unravel_mux::Mp4Reader;
+use azul_mux::demux::TrackKind;
+use azul_mux::Mp4Reader;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// Subfolder of the clips folder that holds edited clips.
@@ -171,8 +171,8 @@ pub fn reveal_in_explorer(path: &Path) {
 /// Puts the file itself on the clipboard, so pasting attaches the clip.
 pub fn copy_to_clipboard(path: &Path) {
     let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", "Set-Clipboard -LiteralPath $env:UNRAVEL_CLIP"])
-        .env("UNRAVEL_CLIP", path)
+        .args(["-NoProfile", "-Command", "Set-Clipboard -LiteralPath $env:AZUL_CLIP"])
+        .env("AZUL_CLIP", path)
         .creation_flags(CREATE_NO_WINDOW.0)
         .spawn();
 }
@@ -203,7 +203,7 @@ mod tests {
     /// rescan would reparse the whole folder.
     #[test]
     fn unchanged_files_reuse_cached_details() {
-        let dir = std::env::temp_dir().join("unravel_scan_cache_test");
+        let dir = std::env::temp_dir().join("azul_scan_cache_test");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("fake.mp4");
         // Not a real MP4, so parsing it always fails; if the cache is consulted

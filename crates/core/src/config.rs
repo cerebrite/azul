@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use unravel_audio::AudioSource;
-use unravel_capture::{ColorMatrix, ColorRange, ColorSettings};
-use unravel_nvenc::{Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal};
+use azul_audio::AudioSource;
+use azul_capture::{ColorMatrix, ColorRange, ColorSettings};
+use azul_nvenc::{Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal};
 use serde::{Deserialize, Serialize};
 
 use crate::hotkey::{key_from_name, Binding, Modifiers};
@@ -513,15 +513,15 @@ impl Config {
 /// The user's Videos folder, falling back to the working directory.
 fn default_video_directory() -> PathBuf {
     std::env::var_os("USERPROFILE")
-        .map(|home| PathBuf::from(home).join("Videos").join("unravel"))
+        .map(|home| PathBuf::from(home).join("Videos").join("azul"))
         .unwrap_or_else(|| PathBuf::from("clips"))
 }
 
 /// Where the configuration lives.
 pub fn default_config_path() -> PathBuf {
     std::env::var_os("APPDATA")
-        .map(|dir| PathBuf::from(dir).join("unravel").join("config.toml"))
-        .unwrap_or_else(|| PathBuf::from("unravel.toml"))
+        .map(|dir| PathBuf::from(dir).join("azul").join("config.toml"))
+        .unwrap_or_else(|| PathBuf::from("azul.toml"))
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use crossbeam_channel::Sender;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
-use unravel_core::FrameDecoder;
+use azul_core::FrameDecoder;
 use windows::core::PCWSTR;
 use windows::Win32::UI::Shell::{
     SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
@@ -31,7 +31,7 @@ impl Home {
     pub fn new() -> Self {
         let (queue, jobs) = crossbeam_channel::unbounded::<PathBuf>();
         std::thread::Builder::new()
-            .name("unravel-thumbs".into())
+            .name("azul-thumbs".into())
             .spawn(move || {
                 while let Ok(path) = jobs.recv() {
                     let pixels = decode(&path);

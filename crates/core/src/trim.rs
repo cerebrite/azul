@@ -14,10 +14,10 @@ use std::io::BufWriter;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use unravel_mux::demux::TrackKind;
-use unravel_audio::AacEncoder;
-use unravel_mux::mp4::{AudioTrack, SampleData, VideoTrack};
-use unravel_mux::{Mp4Builder, Mp4Reader, Sample};
+use azul_mux::demux::TrackKind;
+use azul_audio::AacEncoder;
+use azul_mux::mp4::{AudioTrack, SampleData, VideoTrack};
+use azul_mux::{Mp4Builder, Mp4Reader, Sample};
 
 use crate::clip::ClipInfo;
 
@@ -301,7 +301,7 @@ pub fn export(
             continue;
         }
 
-        let id = builder.add_audio_track(unravel_mux::AudioTrack {
+        let id = builder.add_audio_track(azul_mux::AudioTrack {
             sample_rate: *sample_rate,
             channels: *channels,
             audio_specific_config: audio_specific_config.clone(),
@@ -437,7 +437,7 @@ pub fn mix_audio(source: &Path, output: &Path) -> Result<ClipInfo> {
 
 /// The last keyframe at or before `secs`, which is the earliest point a
 /// decoder can be started from.
-fn keyframe_at_or_before(track: &unravel_mux::demux::Track, secs: f64) -> usize {
+fn keyframe_at_or_before(track: &azul_mux::demux::Track, secs: f64) -> usize {
     let target = (secs.max(0.0) * track.timescale.max(1) as f64) as u64;
 
     track
@@ -452,7 +452,7 @@ fn keyframe_at_or_before(track: &unravel_mux::demux::Track, secs: f64) -> usize 
         .unwrap_or(0)
 }
 
-fn sample_at_or_after(track: &unravel_mux::demux::Track, secs: f64) -> Option<usize> {
+fn sample_at_or_after(track: &azul_mux::demux::Track, secs: f64) -> Option<usize> {
     let target = (secs.max(0.0) * track.timescale.max(1) as f64) as u64;
     track.samples.iter().position(|s| s.dts >= target)
 }
@@ -460,8 +460,8 @@ fn sample_at_or_after(track: &unravel_mux::demux::Track, secs: f64) -> Option<us
 #[cfg(test)]
 mod tests {
     use super::*;
-    use unravel_mux::mp4::{AudioTrack, VideoCodec};
-    use unravel_mux::ParameterSets;
+    use azul_mux::mp4::{AudioTrack, VideoCodec};
+    use azul_mux::ParameterSets;
 
     fn sets() -> ParameterSets {
         ParameterSets {
@@ -511,7 +511,7 @@ mod tests {
     }
 
     fn temp_dir() -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("unravel_trim_tests");
+        let dir = std::env::temp_dir().join("azul_trim_tests");
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

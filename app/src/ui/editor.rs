@@ -11,9 +11,9 @@ use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode,
     VecModel,
 };
-use unravel_core::trim::{self, Segment};
-use unravel_core::preview::keyframe_times;
-use unravel_core::{waveform, FrameDecoder};
+use azul_core::trim::{self, Segment};
+use azul_core::preview::keyframe_times;
+use azul_core::{waveform, FrameDecoder};
 
 use super::player::{format_time, Player};
 use super::{
@@ -93,7 +93,7 @@ fn kind(name: &str) -> i32 {
     }
 }
 
-fn pixels(frame: unravel_core::PreviewFrame) -> SharedPixelBuffer<Rgba8Pixel> {
+fn pixels(frame: azul_core::PreviewFrame) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
     buffer.make_mut_bytes().copy_from_slice(&frame.rgba);
     buffer
@@ -113,7 +113,7 @@ fn overwrite(
     output: &Path,
     segments: &[Segment],
     keep: &[bool],
-) -> Result<unravel_core::ClipInfo> {
+) -> Result<azul_core::ClipInfo> {
     let staging = output.with_extension("tmp");
     std::fs::create_dir_all(output.parent().unwrap())?;
     let modified = std::fs::metadata(source)?.modified()?;
@@ -187,7 +187,7 @@ impl Editor {
         let (strip_path, keys, generation) =
             (path.to_path_buf(), self.keys.clone(), self.generation.clone());
         std::thread::Builder::new()
-            .name("unravel-strip".into())
+            .name("azul-strip".into())
             .spawn(move || {
                 let Ok(mut decoder) = FrameDecoder::open_seeking(&strip_path, STRIP_HEIGHT) else {
                     return;
@@ -212,7 +212,7 @@ impl Editor {
 
         let (wave_path, buckets) = (path.to_path_buf(), ((height - 68.0) / 8.0).max(1.0) as usize);
         std::thread::Builder::new()
-            .name("unravel-waveform".into())
+            .name("azul-waveform".into())
             .spawn(move || {
                 if let Ok(pcm) = waveform::decode(&wave_path) {
                     let peaks = waveform::peaks(&pcm, duration, buckets);
@@ -513,7 +513,7 @@ impl Editor {
             .map(|i| !self.now.muted[i] && !self.now.deleted[i])
             .collect();
         std::thread::Builder::new()
-            .name("unravel-export".into())
+            .name("azul-export".into())
             .spawn(move || {
                 let result = overwrite(&source, &output, &segments, &keep);
                 let name = output

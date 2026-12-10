@@ -2,10 +2,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use unravel_core::config::{CaptureMode, HotkeyBinding};
-use unravel_audio::{microphones, AudioSource};
-use unravel_core::Config;
-use unravel_nvenc::{Codec, Preset, RateControl};
+use azul_core::config::{CaptureMode, HotkeyBinding};
+use azul_audio::{microphones, AudioSource};
+use azul_core::Config;
+use azul_nvenc::{Codec, Preset, RateControl};
 
 use super::{keybind, AppWindow, SettingsCard, SettingsRow, SettingsState, State};
 
@@ -75,7 +75,7 @@ fn hotkey(label: &str, key: &str, binding: &HotkeyBinding) -> SettingsRow {
 }
 
 fn monitors() -> Vec<(String, String)> {
-    unravel_capture::targets::monitors()
+    azul_capture::targets::monitors()
         .into_iter()
         .map(|m| {
             let label = format!("{} ({}x{})", m.device_name, m.width, m.height);

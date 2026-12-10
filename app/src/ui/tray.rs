@@ -27,7 +27,7 @@ impl Tray {
     pub fn new() -> Result<Self> {
         let menu = Menu::new();
 
-        let show = MenuItem::new("Open unravel", true, None);
+        let show = MenuItem::new("Open azul", true, None);
         let save = MenuItem::new("Save clip", true, None);
         let record = MenuItem::new("Start/stop recording", true, None);
         let quit = MenuItem::new("Quit", true, None);
@@ -49,7 +49,7 @@ impl Tray {
 
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("unravel replay buffer")
+            .with_tooltip("azul replay buffer")
             .with_icon(build_icon()?)
             .build()
             .context("could not create the tray icon")?;
@@ -66,7 +66,7 @@ fn dispatch(command: TrayCommand) -> bool {
 
 fn spawn_forwarders(ids: MenuIds) -> Result<()> {
     thread::Builder::new()
-        .name("unravel-tray-menu".into())
+        .name("azul-tray-menu".into())
         .spawn(move || {
             while let Ok(event) = MenuEvent::receiver().recv() {
                 let id = event.id();
@@ -88,7 +88,7 @@ fn spawn_forwarders(ids: MenuIds) -> Result<()> {
         })?;
 
     thread::Builder::new()
-        .name("unravel-tray-icon".into())
+        .name("azul-tray-icon".into())
         .spawn(move || {
             while let Ok(event) = TrayIconEvent::receiver().recv() {
                 if let TrayIconEvent::DoubleClick { .. } = event {

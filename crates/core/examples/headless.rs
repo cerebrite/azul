@@ -6,13 +6,13 @@
 //! on. Anything this reports is the pipeline; the difference against the
 //! application's own figure is the interface.
 //!
-//! `cargo run -p unravel-core --example headless -- 30`
+//! `cargo run -p azul-core --example headless -- 30`
 
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use unravel_core::config::Config;
-use unravel_core::pipeline::{Event, Recorder};
+use azul_core::config::Config;
+use azul_core::pipeline::{Event, Recorder};
 
 fn main() -> Result<()> {
     let seconds: u64 = std::env::args()

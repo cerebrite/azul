@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use discord_rich_presence::activity::{Activity, Assets, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
-use unravel_core::config::Game;
+use azul_core::config::Game;
 
 const CLIENT_ID: &str = "1580608893191725078";
 const REPO: &str = "https://github.com/cerebrite/unravel";
@@ -14,7 +14,7 @@ impl Presence {
     pub fn start() -> Self {
         let (sender, receiver) = channel::<Option<&'static Game>>();
         std::thread::Builder::new()
-            .name("unravel-discord".into())
+            .name("azul-discord".into())
             .spawn(move || {
                 let mut client = DiscordIpcClient::new(CLIENT_ID);
                 let (mut connected, mut dirty) = (false, false);
@@ -65,16 +65,16 @@ fn now() -> i64 {
 
 fn activity(game: &'static Game, since: i64) -> Activity<'static> {
     Activity::new()
-        .name(format!("{} with Unravel", game.name))
+        .name(format!("{} with Azul", game.name))
         .details(format!("Clipping {}", game.name))
-        .state("with Unravel")
+        .state("with Azul")
         .timestamps(Timestamps::new().start(since))
         .assets(
             Assets::new()
                 .large_image(game.art)
                 .large_text(game.name)
                 .small_image("logo")
-                .small_text("Unravel")
+                .small_text("Azul")
                 .small_url(REPO),
         )
 }

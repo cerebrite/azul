@@ -101,7 +101,7 @@ impl AudioCapture {
         let thread_running = running.clone();
 
         let handle = thread::Builder::new()
-            .name("unravel-audio".into())
+            .name("azul-audio".into())
             .spawn(move || {
                 if let Err(e) = capture_thread(source, chunks_tx, format_tx.clone(), thread_running)
                 {

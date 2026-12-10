@@ -3,12 +3,12 @@ fn main() {
 
     #[cfg(windows)]
     {
-        println!("cargo:rerun-if-changed=../assets/unravel.ico");
+        println!("cargo:rerun-if-changed=../assets/azul.ico");
 
         let mut resource = winresource::WindowsResource::new();
-        resource.set_icon("../assets/unravel.ico");
-        resource.set("FileDescription", "unravel");
-        resource.set("ProductName", "unravel");
+        resource.set_icon("../assets/azul.ico");
+        resource.set("FileDescription", "azul");
+        resource.set("ProductName", "azul");
         resource.set("LegalCopyright", "MIT licensed");
 
         if let Err(e) = resource.compile() {

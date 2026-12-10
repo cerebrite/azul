@@ -17,12 +17,12 @@ license = "MIT"
 rust-version = "1.82"
 
 [workspace.dependencies]
-unravel-nvenc-sys = { path = "crates/nvenc-sys" }
-unravel-nvenc = { path = "crates/nvenc" }
-unravel-capture = { path = "crates/capture" }
-unravel-audio = { path = "crates/audio" }
-unravel-mux = { path = "crates/mux" }
-unravel-core = { path = "crates/core" }
+azul-nvenc-sys = { path = "crates/nvenc-sys" }
+azul-nvenc = { path = "crates/nvenc" }
+azul-capture = { path = "crates/capture" }
+azul-audio = { path = "crates/audio" }
+azul-mux = { path = "crates/mux" }
+azul-core = { path = "crates/core" }
 
 anyhow = "1.0"
 thiserror = "2.0"
@@ -45,9 +45,9 @@ strip = "symbols"
 
 # The capture/encode hot path is unusable without optimisation, so keep those
 # crates optimised even in debug builds.
-[profile.dev.package.unravel-capture]
+[profile.dev.package.azul-capture]
 opt-level = 2
-[profile.dev.package.unravel-nvenc]
+[profile.dev.package.azul-nvenc]
 opt-level = 2
-[profile.dev.package.unravel-mux]
+[profile.dev.package.azul-mux]
 opt-level = 2

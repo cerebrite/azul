@@ -1,16 +1,16 @@
-; Installer for unravel.
+; Installer for azul.
 ;
 ; Build it with:
 ;   cargo build --release
-;   "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\unravel.iss
+;   "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\azul.iss
 ;
 ; The result lands in installer\output\.
 
-#define AppName "unravel"
+#define AppName "azul"
 #define AppVersion "0.1.0"
-#define AppPublisher "unravel"
+#define AppPublisher "azul"
 #define AppUrl "https://github.com/04r/unravel"
-#define AppExe "unravel.exe"
+#define AppExe "azul.exe"
 
 [Setup]
 ; A fixed identity, so upgrades replace the previous install rather than
@@ -39,8 +39,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
 
 OutputDir=output
-OutputBaseFilename=unravel-{#AppVersion}-setup
-SetupIconFile=..\assets\unravel.ico
+OutputBaseFilename=azul-{#AppVersion}-setup
+SetupIconFile=..\assets\azul.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -53,7 +53,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 ; The natural way to run this: it sits in the notification area holding the
 ; last N seconds, so it wants to be there before anything worth keeping happens.
-Name: "startup"; Description: "Start unravel when I sign in"; GroupDescription: "Startup:"
+Name: "startup"; Description: "Start azul when I sign in"; GroupDescription: "Startup:"
 
 [Files]
 Source: "..\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -95,7 +95,7 @@ begin
   begin
     Result := MsgBox(
       'No NVIDIA encoder was found on this machine.' + Gap +
-      'unravel records through NVENC, which needs an NVIDIA graphics card and ' +
+      'azul records through NVENC, which needs an NVIDIA graphics card and ' +
       'its driver. Without one it will start and then tell you it cannot capture.' +
       Gap + 'Install anyway?',
       mbConfirmation, MB_YESNO) = IDYES;

@@ -1,10 +1,10 @@
-//! Writes `assets/unravel.ico` from the same code that draws the tray icon.
+//! Writes `assets/azul.ico` from the same code that draws the tray icon.
 //!
 //! Run after changing the mark, and commit the result. The file is committed
 //! rather than generated during the build so that packaging the installer
 //! needs nothing beyond the repository.
 //!
-//! `cargo run -p unravel --example write_icon`
+//! `cargo run -p azul --example write_icon`
 
 #[path = "../src/mark.rs"]
 mod mark;
@@ -16,7 +16,7 @@ fn main() -> std::io::Result<()> {
     const SIZES: [u32; 6] = [16, 20, 24, 32, 48, 256];
 
     let ico = mark::ico::to_ico(&SIZES);
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/unravel.ico");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/azul.ico");
     std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets"))?;
     std::fs::write(path, &ico)?;
 

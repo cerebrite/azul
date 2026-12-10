@@ -1,4 +1,4 @@
-//! unravel: a replay buffer and nothing else.
+//! azul: a replay buffer and nothing else.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ui;
@@ -7,9 +7,9 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use crossbeam_channel::select;
-use unravel_core::config::default_config_path;
-use unravel_core::hotkey::Action;
-use unravel_core::{Config, Event, HotkeyManager, Recorder};
+use azul_core::config::default_config_path;
+use azul_core::hotkey::Action;
+use azul_core::{Config, Event, HotkeyManager, Recorder};
 use windows::core::w;
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows::Win32::System::Threading::CreateMutexW;
@@ -34,7 +34,7 @@ fn main() -> Result<()> {
         let rest = &args[at + 1..];
         if rest.len() < 4 {
             eprintln!(
-                "usage: unravel --trim <input.mp4> <output.mp4> <start-seconds> <end-seconds>"
+                "usage: azul --trim <input.mp4> <output.mp4> <start-seconds> <end-seconds>"
             );
             std::process::exit(2);
         }
@@ -49,7 +49,7 @@ fn main() -> Result<()> {
 
     // The handle is never closed; Windows releases it when the process ends.
     unsafe {
-        CreateMutexW(None, false, w!("Local\\unravel"))?;
+        CreateMutexW(None, false, w!("Local\\azul"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(());
         }
@@ -156,7 +156,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn describe(binding: &unravel_core::config::HotkeyBinding) -> String {
+fn describe(binding: &azul_core::config::HotkeyBinding) -> String {
     let mut parts = Vec::new();
     if binding.ctrl {
         parts.push("Ctrl");
@@ -180,7 +180,7 @@ fn trim_clip(input: &str, output: &str, start: f64, end: f64) -> Result<()> {
 
     // Report where the cut actually lands before doing the work, since video
     // can only start at a keyframe.
-    let points = unravel_core::trim::preview(&input, start, end)?;
+    let points = azul_core::trim::preview(&input, start, end)?;
     if points.lead_in_secs() > 0.001 {
         println!(
             "in-point snapped back to {:.2}s ({:.2}s earlier than asked; keyframes are the only place a cut can start)",
@@ -189,7 +189,7 @@ fn trim_clip(input: &str, output: &str, start: f64, end: f64) -> Result<()> {
         );
     }
 
-    let info = unravel_core::trim::trim(&input, &output, start, end)?;
+    let info = azul_core::trim::trim(&input, &output, start, end)?;
     println!(
         "wrote {}, {:.2}s, {} frames, {:.1} MB",
         info.path.display(),
@@ -219,7 +219,7 @@ fn recover(directory: &std::path::Path) -> Result<()> {
 
     let staged: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "unravelpart"))
+        .filter(|p| p.extension().is_some_and(|e| e == "azulpart"))
         .collect();
 
     if staged.is_empty() {
@@ -230,7 +230,7 @@ fn recover(directory: &std::path::Path) -> Result<()> {
     for path in staged {
         let output = path.with_extension("mp4");
         print!("recovering {} ... ", path.display());
-        match unravel_core::remux(&path, &output) {
+        match azul_core::remux(&path, &output) {
             Ok(info) => {
                 println!(
                     "{:.1}s, {:.1} MB -> {}",
@@ -250,7 +250,7 @@ fn recover(directory: &std::path::Path) -> Result<()> {
 
 fn list_targets() {
     println!("displays:");
-    for monitor in unravel_capture::targets::monitors() {
+    for monitor in azul_capture::targets::monitors() {
         println!(
             "  {:<16} {}x{}{}",
             monitor.device_name,
@@ -265,23 +265,23 @@ fn list_targets() {
     }
 
     println!("\nwindows:");
-    for window in unravel_capture::targets::windows() {
+    for window in azul_capture::targets::windows() {
         println!("  {}", window.title);
     }
 }
 
 fn print_help() {
     println!(
-        "unravel, a replay buffer and nothing else
+        "azul, a replay buffer and nothing else
 
 usage:
-  unravel [--config <path>]   open the window
-  unravel --headless          run the replay buffer with no window
-  unravel --list              list capturable displays and windows
-  unravel --recover           mux any recording interrupted by a crash
-  unravel --trim <in> <out> <start> <end>
+  azul [--config <path>]   open the window
+  azul --headless          run the replay buffer with no window
+  azul --list              list capturable displays and windows
+  azul --recover           mux any recording interrupted by a crash
+  azul --trim <in> <out> <start> <end>
                              cut a clip without re-encoding it
-  unravel --help              show this
+  azul --help              show this
 
 The configuration file is written with defaults on first run and documents
 every setting through its field names."

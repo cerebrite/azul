@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{bail, Result};
-use unravel_core::trim::{audio_tracks, mix_audio};
+use azul_core::trim::{audio_tracks, mix_audio};
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);

@@ -13,9 +13,9 @@ use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use unravel_mux::mp4::{SampleData, VideoTrack};
-use unravel_mux::{annexb, Mp4Builder, ParameterSets, Sample, VideoCodec};
-use unravel_nvenc::Codec;
+use azul_mux::mp4::{SampleData, VideoTrack};
+use azul_mux::{annexb, Mp4Builder, ParameterSets, Sample, VideoCodec};
+use azul_nvenc::Codec;
 
 use crate::clip::{ClipInfo, VideoInfo};
 
@@ -61,7 +61,7 @@ impl Recording {
                 .with_context(|| format!("could not create {}", parent.display()))?;
         }
 
-        let staging_path = output_path.with_extension("unravelpart");
+        let staging_path = output_path.with_extension("azulpart");
         let file = File::create(&staging_path)
             .with_context(|| format!("could not create {}", staging_path.display()))?;
         let mut writer = BufWriter::new(file);
@@ -290,7 +290,7 @@ pub fn remux(staging_path: &Path, output_path: &Path) -> Result<ClipInfo> {
             continue;
         }
 
-        let id = builder.add_audio_track(unravel_mux::AudioTrack {
+        let id = builder.add_audio_track(azul_mux::AudioTrack {
             sample_rate: track.sample_rate,
             channels: track.channels,
             audio_specific_config: track.audio_specific_config.clone(),
@@ -350,7 +350,7 @@ fn read_header(reader: &mut (impl Read + Seek)) -> Result<(VideoInfo, Vec<AudioT
         .read_exact(&mut magic)
         .context("the staging file is empty or truncated")?;
     if &magic != MAGIC {
-        bail!("not a unravel staging file");
+        bail!("not an azul staging file");
     }
 
     let codec = match read_u8(reader)? {
@@ -527,14 +527,14 @@ mod tests {
 
     #[test]
     fn a_foreign_file_is_rejected() {
-        let mut cursor = Cursor::new(b"NOTAUNRAVELFILE".to_vec());
+        let mut cursor = Cursor::new(b"NOTAAZULFILE".to_vec());
         assert!(read_header(&mut cursor).is_err());
     }
 
     /// Audio arriving before the first keyframe has nothing to align against.
     #[test]
     fn nothing_is_written_before_the_first_keyframe() {
-        let dir = std::env::temp_dir().join("unravel_recording_test");
+        let dir = std::env::temp_dir().join("azul_recording_test");
         std::fs::create_dir_all(&dir).unwrap();
         let output = dir.join("test.mp4");
 

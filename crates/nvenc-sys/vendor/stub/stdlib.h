@@ -1,6 +1,6 @@
 /* Minimal freestanding <stdlib.h>; nvEncodeAPI.h only needs NULL and size_t. */
-#ifndef UNRAVEL_STUB_STDLIB_H
-#define UNRAVEL_STUB_STDLIB_H
+#ifndef AZUL_STUB_STDLIB_H
+#define AZUL_STUB_STDLIB_H
 
 typedef __SIZE_TYPE__ size_t;
 

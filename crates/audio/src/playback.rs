@@ -21,7 +21,7 @@ impl Playback {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let handle = std::thread::Builder::new()
-            .name("unravel-playback".into())
+            .name("azul-playback".into())
             .spawn(move || {
                 if let Err(e) = render(&tracks, &audible, rate, from, &flag) {
                     log::warn!("audio playback failed: {e:#}");

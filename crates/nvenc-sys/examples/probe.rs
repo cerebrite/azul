@@ -1,11 +1,11 @@
 //! Smoke test: load the driver's NVENC API and report what the GPU can do.
 //!
-//! `cargo run -p unravel-nvenc-sys --example probe`
+//! `cargo run -p azul-nvenc-sys --example probe`
 
 use std::ffi::c_void;
 use std::ptr;
 
-use unravel_nvenc_sys as sys;
+use azul_nvenc_sys as sys;
 
 fn main() {
     let nvenc = match sys::NvEnc::load() {

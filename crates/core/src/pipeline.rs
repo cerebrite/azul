@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use crossbeam_channel::{bounded, unbounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use unravel_audio::{find_process, now_100ns, AudioSource, AudioTrack};
-use unravel_capture::{
+use azul_audio::{find_process, now_100ns, AudioSource, AudioTrack};
+use azul_capture::{
     targets, CaptureOptions, CaptureTarget, Capturer, Chroma, Converter, D3dDevice,
 };
-use unravel_nvenc::{Encoder, EncoderConfig};
+use azul_nvenc::{Encoder, EncoderConfig};
 
 use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
 use crate::config::{AudioTrackConfig, CaptureMode, Config, Game, SUPPORTED_GAMES};
@@ -97,7 +97,7 @@ impl Recorder {
         let (ready, ready_rx) = bounded(1);
 
         let handle = thread::Builder::new()
-            .name("unravel-capture".into())
+            .name("azul-capture".into())
             .spawn(move || {
                 if let Err(e) = drive(config, command_rx, events.clone(), ready) {
                     log::error!("capture pipeline stopped: {e:#}");
@@ -715,7 +715,7 @@ impl Pipeline {
 }
 
 fn setup(config: &Config) -> Result<Pipeline> {
-    if !unravel_capture::is_supported() {
+    if !azul_capture::is_supported() {
         bail!("Windows Graphics Capture is not available on this system");
     }
 

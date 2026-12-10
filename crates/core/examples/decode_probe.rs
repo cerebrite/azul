@@ -1,12 +1,12 @@
 //! Smoke test for the preview decoder: pull a few frames out of a clip and
 //! report what came back.
 //!
-//! `cargo run -p unravel-core --example decode_probe -- clip.mp4`
+//! `cargo run -p azul-core --example decode_probe -- clip.mp4`
 
 use std::path::PathBuf;
 
 use anyhow::{bail, Result};
-use unravel_core::preview::FrameDecoder;
+use azul_core::preview::FrameDecoder;
 
 fn main() -> Result<()> {
     let Some(path) = std::env::args().nth(1).map(PathBuf::from) else {

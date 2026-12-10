@@ -20,8 +20,8 @@ use crossbeam_channel::Receiver;
 use slint::{ComponentHandle, PhysicalPosition, PhysicalSize};
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use unravel_core::hotkey::Action;
-use unravel_core::{Config, Event, HotkeyManager, Recorder, Stats};
+use azul_core::hotkey::Action;
+use azul_core::{Config, Event, HotkeyManager, Recorder, Stats};
 
 use clips::ClipEntry;
 use tray::{Tray, TrayCommand};
@@ -37,7 +37,7 @@ fn with_state(f: impl FnOnce(&mut State)) {
 
 fn forward<T: Send + 'static>(source: Receiver<T>, handle: fn(&mut State, T)) {
     std::thread::Builder::new()
-        .name("unravel-forward".into())
+        .name("azul-forward".into())
         .spawn(move || {
             while let Ok(item) = source.recv() {
                 let sent = slint::invoke_from_event_loop(move || {

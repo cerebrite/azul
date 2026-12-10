@@ -365,6 +365,104 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "azul"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "azul-audio",
+ "azul-capture",
+ "azul-core",
+ "azul-mux",
+ "azul-nvenc",
+ "crossbeam-channel",
+ "discord-rich-presence",
+ "env_logger",
+ "log",
+ "slint",
+ "slint-build",
+ "tray-icon",
+ "windows",
+ "winresource",
+]
+
+[[package]]
+name = "azul-audio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "env_logger",
+ "log",
+ "parking_lot",
+ "serde",
+ "thiserror 2.0.20",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
+name = "azul-capture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "parking_lot",
+ "thiserror 2.0.20",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
+name = "azul-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "azul-audio",
+ "azul-capture",
+ "azul-mux",
+ "azul-nvenc",
+ "crossbeam-channel",
+ "log",
+ "parking_lot",
+ "serde",
+ "thiserror 2.0.20",
+ "toml 0.8.2",
+ "windows",
+]
+
+[[package]]
+name = "azul-mux"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "azul-nvenc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "azul-capture",
+ "azul-nvenc-sys",
+ "env_logger",
+ "log",
+ "serde",
+ "thiserror 2.0.20",
+ "windows",
+]
+
+[[package]]
+name = "azul-nvenc-sys"
+version = "0.1.0"
+dependencies = [
+ "bindgen",
+ "libloading 0.8.9",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5104,104 +5202,6 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
-
-[[package]]
-name = "unravel"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "discord-rich-presence",
- "env_logger",
- "log",
- "slint",
- "slint-build",
- "tray-icon",
- "unravel-audio",
- "unravel-capture",
- "unravel-core",
- "unravel-mux",
- "unravel-nvenc",
- "windows",
- "winresource",
-]
-
-[[package]]
-name = "unravel-audio"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "env_logger",
- "log",
- "parking_lot",
- "serde",
- "thiserror 2.0.20",
- "windows",
- "windows-core",
-]
-
-[[package]]
-name = "unravel-capture"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "log",
- "parking_lot",
- "thiserror 2.0.20",
- "windows",
- "windows-core",
-]
-
-[[package]]
-name = "unravel-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "log",
- "parking_lot",
- "serde",
- "thiserror 2.0.20",
- "toml 0.8.2",
- "unravel-audio",
- "unravel-capture",
- "unravel-mux",
- "unravel-nvenc",
- "windows",
-]
-
-[[package]]
-name = "unravel-mux"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "log",
- "thiserror 2.0.20",
-]
-
-[[package]]
-name = "unravel-nvenc"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "env_logger",
- "log",
- "serde",
- "thiserror 2.0.20",
- "unravel-capture",
- "unravel-nvenc-sys",
- "windows",
-]
-
-[[package]]
-name = "unravel-nvenc-sys"
-version = "0.1.0"
-dependencies = [
- "bindgen",
- "libloading 0.8.9",
- "thiserror 2.0.20",
-]
 
 [[package]]
 name = "unty"
