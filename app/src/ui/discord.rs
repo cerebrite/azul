@@ -6,7 +6,7 @@ use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use azul_core::config::Game;
 
 const CLIENT_ID: &str = "1580608893191725078";
-const REPO: &str = "https://github.com/cerebrite/unravel";
+const REPO: &str = "https://github.com/cerebrite/azul";
 
 pub struct Presence(Sender<Option<&'static Game>>);
 
