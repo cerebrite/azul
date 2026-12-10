@@ -7,8 +7,8 @@ fn main() {
 
         let mut resource = winresource::WindowsResource::new();
         resource.set_icon("../assets/appicon.ico");
-        resource.set("FileDescription", "azul");
-        resource.set("ProductName", "azul");
+        resource.set("FileDescription", "Azul");
+        resource.set("ProductName", "Azul");
         resource.set("LegalCopyright", "MIT licensed");
 
         if let Err(e) = resource.compile() {
