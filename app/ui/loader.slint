@@ -1,0 +1,41 @@
+export component Loader inherits Window {
+    in property <string> drawn;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    title: "azul";
+    icon: @image-url("../../assets/azul.png");
+    width: 320px;
+    height: 320px;
+    Image {
+        x: 0px;
+        y: 0px;
+        width: 320px;
+        height: 320px;
+        source: @image-url("../../assets/loader-body.png");
+    }
+    Path {
+        x: 50.63px;
+        y: 71.28px;
+        width: 213.224px;
+        height: 169.455px;
+        fit: preserve;
+        commands: root.drawn;
+        stroke: #54479C47;
+        stroke-width: 10px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    Path {
+        x: 50.63px;
+        y: 67.78px;
+        width: 213.224px;
+        height: 169.455px;
+        fit: preserve;
+        commands: root.drawn;
+        stroke: @linear-gradient(158deg, #AFAAFA 0%, #9990F1 100%);
+        stroke-width: 8.6px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+}
