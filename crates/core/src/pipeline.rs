@@ -155,30 +155,54 @@ fn drive(
     events: Sender<Event>,
     ready: Sender<Result<()>>,
 ) -> Result<()> {
+    let mut pipeline = None;
     if config.capture.mode == CaptureMode::Screen {
         match setup(&config) {
-            Ok(pipeline) => {
-                let _ = ready.send(Ok(()));
-                run(&config, pipeline, &commands, &events)?;
-            }
+            Ok(p) => pipeline = Some(p),
             Err(e) => {
                 let _ = ready.send(Err(anyhow::anyhow!("{e:#}")));
+                return Ok(());
             }
         }
-        return Ok(());
     }
 
     let _ = ready.send(Ok(()));
+    let mut setup_failed = false;
     loop {
-        let _ = events.send(Event::WaitingForGame);
-        while game_window().is_none() {
-            match commands.recv_timeout(Duration::from_secs(2)) {
-                Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
-                _ => {}
+        if pipeline.is_none() && config.capture.mode == CaptureMode::Game {
+            let _ = events.send(Event::WaitingForGame);
+            while game_window().is_none() {
+                match commands.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                    _ => {}
+                }
             }
         }
-        if run(&config, setup(&config)?, &commands, &events)? {
-            return Ok(());
+        let error = match pipeline.take().map_or_else(|| setup(&config), Ok) {
+            Ok(p) => {
+                setup_failed = false;
+                match run(&config, p, &commands, &events) {
+                    Ok(true) => return Ok(()),
+                    Ok(false) => continue,
+                    Err(e) => Some(e),
+                }
+            }
+            Err(e) if setup_failed => {
+                log::warn!("capture restart failed: {e:#}");
+                None
+            }
+            Err(e) => {
+                setup_failed = true;
+                Some(e)
+            }
+        };
+        if let Some(e) = error {
+            log::error!("capture pipeline failed, restarting: {e:#}");
+            let _ = events.send(Event::Failed(format!("{e:#}")));
+        }
+        match commands.recv_timeout(Duration::from_secs(2)) {
+            Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            _ => {}
         }
     }
 }
@@ -209,6 +233,7 @@ fn run(
     let mut last_stats = Instant::now();
     let mut bytes_since_stats = 0usize;
     let mut stopped = true;
+    let mut failure = None;
 
     loop {
         match commands.try_recv() {
@@ -242,7 +267,13 @@ fn run(
         }
 
         next_tick += frame_interval;
-        bytes_since_stats += pipeline.tick()?;
+        match pipeline.tick() {
+            Ok(bytes) => bytes_since_stats += bytes,
+            Err(e) => {
+                failure = Some(e);
+                break;
+            }
+        }
 
         match pipeline.run_due_save(&config) {
             Ok(Some(info)) => {
@@ -302,16 +333,18 @@ fn run(
 
     // Flushing releases anything the encoder is still holding; those packets
     // belong in the buffer in case a clip is saved on the way out.
-    for packet in pipeline.encoder.finish()? {
-        pipeline.ring.push(StoredPacket {
-            data: packet.data,
-            pts: packet.pts,
-            dts: packet.dts,
-            is_keyframe: packet.is_keyframe,
-            wall_100ns: now_100ns(),
-        });
+    if failure.is_none() {
+        for packet in pipeline.encoder.finish()? {
+            pipeline.ring.push(StoredPacket {
+                data: packet.data,
+                pts: packet.pts,
+                dts: packet.dts,
+                is_keyframe: packet.is_keyframe,
+                wall_100ns: now_100ns(),
+            });
+        }
+        pipeline.flush_audio();
     }
-    pipeline.flush_audio();
 
     // A recording still running at shutdown is finished rather than abandoned.
     if let Some(recording) = pipeline.recording.take() {
@@ -324,7 +357,7 @@ fn run(
         }
     }
 
-    Ok(stopped)
+    failure.map_or(Ok(stopped), Err)
 }
 
 /// One audio source plus the ring holding its encoded output.
@@ -465,7 +498,6 @@ impl Pipeline {
         // keyframe, otherwise it would begin with up to a full GOP of frames
         // that reference pictures the file does not contain.
         let force_keyframe = self.recording_pending_keyframe;
-
         let mut bytes = 0;
         for packet in self
             .encoder
