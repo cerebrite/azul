@@ -1,9 +1,10 @@
 import { Palette, Icons, Shell, MenuBarFrame, MenuButton, MenuSeparator, Toggle } from "theme.slint";
 import { SettingsPage } from "settings.slint";
 import { EditorPage } from "editor.slint";
+import { ToastOverlay } from "toast.slint";
 
 export { Shell } from "theme.slint";
-export { ToastWindow } from "toast.slint";
+export { ToastState } from "toast.slint";
 export { SettingsState } from "settings.slint";
 export { EditorState, PieceItem, ThumbItem, LaneItem } from "editor.slint";
 
@@ -305,5 +306,11 @@ export component AppWindow inherits Window {
             border-color: Palette.i200;
             border-radius: 12px;
         }
+    }
+    ToastOverlay {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
     }
 }

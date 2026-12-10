@@ -71,6 +71,16 @@ impl State {
         self.toast.show(title.as_ref(), detail.as_ref());
     }
 
+    pub fn toast_action(
+        &self,
+        title: impl AsRef<str>,
+        detail: impl AsRef<str>,
+        action: impl FnOnce() + 'static,
+    ) {
+        self.toast
+            .show_action(title.as_ref(), detail.as_ref(), action);
+    }
+
     pub fn rescan(&mut self) {
         self.clips = clips::library(&self.config.output.directory, &self.clips);
         self.home.refresh(&self.clips);
@@ -206,14 +216,9 @@ impl State {
                 self.stats = stats;
             }
             Event::ClipSaved(info) => {
-                let name = info
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
                 self.toast(
                     format!("Clipped the last {:.0} seconds", info.duration_secs),
-                    format!("{name}, {:.0} MB", info.bytes as f64 / 1_048_576.0),
+                    summary(&info.path, info.duration_secs, info.bytes),
                 );
                 self.rescan();
             }
@@ -230,14 +235,14 @@ impl State {
             Event::RecordingStopped(info) => {
                 shell.set_recording(false);
                 self.toast(
-                    format!("Recording saved, {:.0}s", info.duration_secs),
-                    format!("{:.0} MB", info.bytes as f64 / 1_048_576.0),
+                    "Recording saved",
+                    summary(&info.path, info.duration_secs, info.bytes),
                 );
                 self.rescan();
             }
             Event::ClipPending { seconds_remaining } => self.toast(
                 "Clipping",
-                format!("Capturing {seconds_remaining:.0}s more, then saving"),
+                format!("Capturing {seconds_remaining:.0}s more"),
             ),
             Event::Failed(message) => self.toast("Something went wrong", message),
             Event::Started { game, .. } => self.presence.show(game),
@@ -246,7 +251,6 @@ impl State {
     }
 
     fn setup(&mut self, startup_error: Option<(&str, String)>) {
-        self.toast.setup();
         window::prepare_main(self.window.unwrap().window());
         if let Some(recorder) = &self.recorder {
             forward(recorder.events.clone(), State::on_event);
@@ -308,8 +312,20 @@ fn bind(window: &AppWindow, state: &Rc<RefCell<State>>) {
     shell.on_drag_window(move || window::drag(weak.unwrap().window()));
 }
 
+fn summary(path: &std::path::Path, seconds: f64, bytes: u64) -> String {
+    let game = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.split('_').next())
+        .unwrap_or_default();
+    format!("{:.0} MB | {seconds:.0}s | {game}", bytes as f64 / 1_048_576.0)
+}
+
 pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -> Result<()> {
     let window = AppWindow::new()?;
+    window
+        .global::<ToastState>()
+        .set_corner(config.output.toast_corner as i32);
     let (screen_width, screen_height) = window::screen_size();
     let (width, height) = (screen_width * 55 / 100, screen_height / 2);
     window
@@ -336,7 +352,7 @@ pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -
         stats: Stats::default(),
         clips: Vec::new(),
         home: home::Home::new(),
-        toast: toast::Toast::new(),
+        toast: toast::Toast::new(&window),
         pending: false,
         presence: discord::Presence::start(),
         tray: None,

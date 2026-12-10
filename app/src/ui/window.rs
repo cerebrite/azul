@@ -2,15 +2,12 @@ use slint::winit_030::winit;
 use slint::winit_030::WinitWindowAccessor;
 use winit::platform::windows::{IconExtWindows, WindowExtWindows};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::{COLORREF, HWND};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
-    LWA_ALPHA, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    GetForegroundWindow, GetSystemMetrics, SetForegroundWindow, SM_CXSCREEN, SM_CYSCREEN,
 };
 
 fn handle(window: &winit::window::Window) -> HWND {
@@ -63,35 +60,4 @@ pub fn prepare_main(window: &slint::Window) {
         window.set_taskbar_icon(icon);
         round(handle(window));
     });
-}
-
-pub fn prepare_toast(window: &slint::Window) {
-    window.with_winit_window(|window| window.set_skip_taskbar(true));
-    let hwnd = hwnd(window).unwrap();
-    round(hwnd);
-    unsafe {
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let toast = WS_EX_TRANSPARENT.0
-            | WS_EX_LAYERED.0
-            | WS_EX_NOACTIVATE.0
-            | WS_EX_TOPMOST.0
-            | WS_EX_TOOLWINDOW.0;
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | toast as isize);
-        let _ = SetWindowPos(
-            hwnd,
-            Some(HWND_TOPMOST),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
-    }
-    set_alpha(hwnd, 0);
-}
-
-pub fn set_alpha(hwnd: HWND, alpha: u8) {
-    unsafe {
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
-    }
 }

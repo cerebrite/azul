@@ -297,6 +297,17 @@ pub struct OutputConfig {
     #[serde(skip_serializing)]
     recording_prefix: IgnoredAny,
     pub upload_domain: String,
+    pub toast_corner: ToastCorner,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToastCorner {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
 }
 
 impl Default for OutputConfig {
@@ -306,6 +317,7 @@ impl Default for OutputConfig {
             clip_prefix: IgnoredAny,
             recording_prefix: IgnoredAny,
             upload_domain: "clips.getazul.cc".to_string(),
+            toast_corner: ToastCorner::default(),
         }
     }
 }

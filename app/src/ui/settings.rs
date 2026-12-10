@@ -2,12 +2,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use azul_core::config::{CaptureMode, HotkeyBinding};
+use azul_core::config::{CaptureMode, HotkeyBinding, ToastCorner};
 use azul_audio::{microphones, AudioSource};
 use azul_core::Config;
 use azul_nvenc::{Codec, Preset, RateControl};
 
-use super::{keybind, AppWindow, SettingsCard, SettingsRow, SettingsState, State};
+use super::{keybind, AppWindow, SettingsCard, SettingsRow, SettingsState, State, ToastState};
 
 const HEIGHTS: [u32; 5] = [0, 2160, 1440, 1080, 720];
 const HEIGHT_LABELS: [&str; 5] = ["Source", "2160p", "1440p", "1080p", "720p"];
@@ -22,6 +22,12 @@ const PRESETS: [Preset; 7] = [
     Preset::P7,
 ];
 const AUDIO_KBPS: [u32; 5] = [96, 128, 160, 192, 256];
+const CORNERS: [ToastCorner; 4] = [
+    ToastCorner::TopLeft,
+    ToastCorner::TopRight,
+    ToastCorner::BottomLeft,
+    ToastCorner::BottomRight,
+];
 
 fn row(kind: i32, label: &str, key: &str) -> SettingsRow {
     SettingsRow {
@@ -146,6 +152,7 @@ fn set_choice(config: &mut Config, key: &str, i: usize) {
                 monitors()[i - 1].0.clone()
             };
         }
+        "output.toast" => config.output.toast_corner = CORNERS[i],
         "video.codec" => config.video.codec = [Codec::H264, Codec::Hevc][i],
         "video.height" => config.video.height = HEIGHTS[i],
         "video.fps" => config.video.fps = FPS[i],
@@ -369,6 +376,13 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
             ),
         ]],
         4 => vec![vec![
+            pick(
+                "Toast position",
+                "output.toast",
+                &["Top left", "Top right", "Bottom left", "Bottom right"],
+                CORNERS.iter().position(|&c| c == config.output.toast_corner),
+                String::new(),
+            ),
             input(
                 "Folder",
                 "output.directory",
@@ -405,7 +419,7 @@ fn show(window: &AppWindow, config: &Config, section: i32) {
 }
 
 fn restarts(key: &str) -> bool {
-    !key.starts_with("hotkey.") && key != "output.domain"
+    !key.starts_with("hotkey.") && key != "output.domain" && key != "output.toast"
 }
 
 fn persist(state: &State) {
@@ -432,6 +446,13 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
                 state.pending = true;
             }
             let window = weak.unwrap();
+            window
+                .global::<ToastState>()
+                .set_corner(state.config.output.toast_corner as i32);
+            if key == "capture.mode" {
+                let mode = if index == 0 { "Whole screen" } else { "Game" };
+                state.toast("Switched capture", format!("Current: {mode}"));
+            }
             let section = window.global::<SettingsState>().get_section();
             show(&window, &state.config, section);
         }

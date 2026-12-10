@@ -597,17 +597,15 @@ impl Editor {
                     let _ = worker.join();
                 }
                 let result = overwrite(&source, &output, &segments, &keep);
-                let name = output
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
                 let _ = slint::invoke_from_event_loop(move || {
                     with_state(|state| {
                         match result {
-                            Ok(info) => state.toast(
-                                "Exported",
-                                format!("{name}, {:.0} MB", info.bytes as f64 / 1_048_576.0),
-                            ),
+                            Ok(_) => {
+                                let target = output.clone();
+                                state.toast_action("Saved edits!", "Click to open folder", move || {
+                                    clips::reveal_in_explorer(&target)
+                                })
+                            }
                             Err(e) => state.toast("Export failed", format!("{e:#}")),
                         }
                         state.home.forget(&output);

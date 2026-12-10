@@ -103,17 +103,30 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
     home.set_clips(ModelRc::from(state.borrow().home.clips.clone()));
     let weak = window.as_weak();
     let deleting = state.clone();
+    let copying = state.clone();
     home.on_delete_clip(move |path| {
         recycle(Path::new(path.as_str()));
-        deleting.borrow_mut().rescan();
+        let mut state = deleting.borrow_mut();
+        state.toast("Clip deleted", file_name(&path));
+        state.rescan();
     });
-    home.on_copy_clip(|path| clips::copy_to_clipboard(Path::new(path.as_str())));
+    home.on_copy_clip(move |path| {
+        clips::copy_to_clipboard(Path::new(path.as_str()));
+        copying.borrow().toast("Clip copied", file_name(&path));
+    });
     home.on_reveal_clip(|path| clips::reveal_in_explorer(Path::new(path.as_str())));
     home.on_open_clip(move |path| {
         let window = weak.unwrap();
         editor::open(&window, &state, Path::new(path.as_str()));
         window.global::<Shell>().set_view(2);
     });
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 pub fn recycle(path: &Path) -> bool {
