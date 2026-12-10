@@ -84,7 +84,8 @@ export component ToastOverlay inherits Rectangle {
             background: Palette.i600;
         }
         TouchArea {
-            mouse-cursor: ToastState.clickable ? MouseCursor.pointer : MouseCursor.default;
+            enabled: ToastState.clickable;
+            mouse-cursor: MouseCursor.pointer;
             clicked => {
                 ToastState.clicked();
             }

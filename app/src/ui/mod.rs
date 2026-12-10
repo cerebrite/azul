@@ -150,6 +150,7 @@ impl State {
         window.show().unwrap();
         window::foreground(window.window());
         self.rescan();
+        self.toast.flush();
     }
 
     pub fn hide_window(&self) {

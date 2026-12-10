@@ -1,4 +1,5 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -7,6 +8,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use super::{AppWindow, ToastState};
 
 const HOLD: Duration = Duration::from_millis(2600);
+const QUEUED: usize = 5;
 
 const CHECK: &str = "\u{e184}";
 const SCISSORS: &str = "\u{eae0}";
@@ -21,11 +23,21 @@ const WARNING: &str = "\u{e4e2}";
 
 type Action = Box<dyn FnOnce()>;
 
-pub struct Toast {
-    window: slint::Weak<AppWindow>,
-    timer: Rc<Timer>,
-    action: Rc<RefCell<Option<Action>>>,
+struct Pending {
+    title: String,
+    detail: String,
+    action: Option<Action>,
 }
+
+struct Inner {
+    window: slint::Weak<AppWindow>,
+    timer: Timer,
+    started: Cell<Instant>,
+    action: RefCell<Option<Action>>,
+    queue: RefCell<VecDeque<Pending>>,
+}
+
+pub struct Toast(Rc<Inner>);
 
 fn style(title: &str) -> (&'static str, bool) {
     let glyph = |prefix: &str| title.starts_with(prefix);
@@ -54,64 +66,103 @@ fn style(title: &str) -> (&'static str, bool) {
     }
 }
 
+fn present(inner: &Rc<Inner>, pending: Pending) {
+    let window = inner.window.unwrap();
+    let state = window.global::<ToastState>();
+    let (glyph, error) = style(&pending.title);
+    state.set_heading(pending.title.into());
+    state.set_detail(pending.detail.into());
+    state.set_glyph(glyph.into());
+    state.set_error(error);
+    state.set_clickable(pending.action.is_some());
+    state.set_progress(1.0);
+    state.set_shown(true);
+    *inner.action.borrow_mut() = pending.action;
+    inner.started.set(Instant::now());
+    if inner.timer.running() {
+        return;
+    }
+    let weak = Rc::downgrade(inner);
+    inner
+        .timer
+        .start(TimerMode::Repeated, Duration::from_millis(16), move || {
+            let inner = weak.upgrade().unwrap();
+            let window = inner.window.unwrap();
+            let state = window.global::<ToastState>();
+            let elapsed = inner.started.get().elapsed();
+            if elapsed >= HOLD {
+                let next = if window.window().is_visible() {
+                    inner.queue.borrow_mut().pop_front()
+                } else {
+                    None
+                };
+                match next {
+                    Some(next) => present(&inner, next),
+                    None => {
+                        state.set_shown(false);
+                        state.set_progress(0.0);
+                        inner.timer.stop();
+                    }
+                }
+                return;
+            }
+            state.set_progress(1.0 - elapsed.as_secs_f32() / HOLD.as_secs_f32());
+        });
+}
+
 impl Toast {
     pub fn new(window: &AppWindow) -> Self {
-        let timer = Rc::new(Timer::default());
-        let action: Rc<RefCell<Option<Action>>> = Rc::new(RefCell::new(None));
-        let weak = window.as_weak();
+        let inner = Rc::new(Inner {
+            window: window.as_weak(),
+            timer: Timer::default(),
+            started: Cell::new(Instant::now()),
+            action: RefCell::new(None),
+            queue: RefCell::new(VecDeque::new()),
+        });
         window.global::<ToastState>().on_clicked({
-            let (timer, action) = (timer.clone(), action.clone());
+            let weak = Rc::downgrade(&inner);
             move || {
-                if let Some(action) = action.borrow_mut().take() {
-                    timer.stop();
-                    weak.unwrap().global::<ToastState>().set_shown(false);
+                let inner = weak.upgrade().unwrap();
+                let action = inner.action.borrow_mut().take();
+                if let Some(action) = action {
+                    inner.timer.stop();
+                    inner.window.unwrap().global::<ToastState>().set_shown(false);
                     action();
                 }
             }
         });
-        Self {
-            window: window.as_weak(),
-            timer,
-            action,
-        }
+        Self(inner)
     }
 
     pub fn show(&self, title: &str, detail: &str) {
-        self.present(title, detail, None);
+        self.enqueue(title, detail, None);
     }
 
     pub fn show_action(&self, title: &str, detail: &str, action: impl FnOnce() + 'static) {
-        self.present(title, detail, Some(Box::new(action)));
+        self.enqueue(title, detail, Some(Box::new(action)));
     }
 
-    fn present(&self, title: &str, detail: &str, action: Option<Action>) {
-        let window = self.window.unwrap();
-        let state = window.global::<ToastState>();
-        let (glyph, error) = style(title);
-        state.set_heading(title.into());
-        state.set_detail(detail.into());
-        state.set_glyph(glyph.into());
-        state.set_error(error);
-        state.set_clickable(action.is_some());
-        state.set_progress(1.0);
-        state.set_shown(true);
-        *self.action.borrow_mut() = action;
+    pub fn flush(&self) {
+        let next = self.0.queue.borrow_mut().pop_front();
+        if let Some(next) = next {
+            present(&self.0, next);
+        }
+    }
 
-        let started = Instant::now();
-        let weak = self.window.clone();
-        let timer = Rc::downgrade(&self.timer);
-        self.timer
-            .start(TimerMode::Repeated, Duration::from_millis(16), move || {
-                let window = weak.unwrap();
-                let state = window.global::<ToastState>();
-                let elapsed = started.elapsed();
-                if elapsed >= HOLD {
-                    state.set_shown(false);
-                    state.set_progress(0.0);
-                    timer.upgrade().unwrap().stop();
-                    return;
-                }
-                state.set_progress(1.0 - elapsed.as_secs_f32() / HOLD.as_secs_f32());
-            });
+    fn enqueue(&self, title: &str, detail: &str, action: Option<Action>) {
+        let pending = Pending {
+            title: title.into(),
+            detail: detail.into(),
+            action,
+        };
+        if self.0.window.unwrap().window().is_visible() {
+            present(&self.0, pending);
+        } else {
+            let mut queue = self.0.queue.borrow_mut();
+            if queue.len() >= QUEUED {
+                queue.pop_front();
+            }
+            queue.push_back(pending);
+        }
     }
 }
