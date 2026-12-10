@@ -380,9 +380,10 @@ export component EditorPage inherits Rectangle {
         y: 88px;
         width: root.video-right - 224px;
         height: root.height - 120px;
-        border-radius: 12px;
         clip: true;
-        background: @linear-gradient(90deg, Palette.i200 0%, Palette.i300 100%);
+        if !EditorState.has-frame: Rectangle {
+            background: @linear-gradient(90deg, Palette.i200 0%, Palette.i300 100%);
+        }
         if EditorState.has-frame: Image {
             width: parent.width;
             height: parent.height;
