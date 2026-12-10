@@ -404,6 +404,10 @@ fn show(window: &AppWindow, config: &Config, section: i32) {
     state.set_cards(ModelRc::new(VecModel::from(cards)));
 }
 
+fn restarts(key: &str) -> bool {
+    !key.starts_with("hotkey.") && key != "output.domain"
+}
+
 fn persist(state: &State) {
     if let Err(e) = state.config.save(&state.config_path) {
         state.toast("Settings not saved", format!("{e:#}"));
@@ -424,7 +428,7 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             let mut state = state.borrow_mut();
             set_choice(&mut state.config, &key, index as usize);
             persist(&state);
-            if key.starts_with("capture.") {
+            if restarts(&key) {
                 state.restart_recorder();
             }
             let window = weak.unwrap();
@@ -438,6 +442,9 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             let mut state = state.borrow_mut();
             set_flag(&mut state.config, &key, on);
             persist(&state);
+            if restarts(&key) {
+                state.restart_recorder();
+            }
             let window = weak.unwrap();
             let section = window.global::<SettingsState>().get_section();
             show(&window, &state.config, section);
@@ -449,6 +456,9 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             let mut state = state.borrow_mut();
             set_text(&mut state.config, &key, &text);
             persist(&state);
+            if restarts(&key) {
+                state.restart_recorder();
+            }
             text_value(&state.config, &key).into()
         }
     });
