@@ -16,7 +16,7 @@ use windows::Win32::Media::MediaFoundation::{
     MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video, MFStartup,
     MFVideoFormat_RGB32, MFSTARTUP_LITE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
     MF_MT_SUBTYPE, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
-    MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+    MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_LOW_LATENCY,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 
@@ -111,6 +111,14 @@ impl FrameDecoder {
     /// does the scaling, which is both faster than doing it here and free of an
     /// extra copy.
     pub fn open_scaled(path: &Path, max_height: u32) -> Result<Self> {
+        Self::open_with(path, max_height, false)
+    }
+
+    pub fn open_seeking(path: &Path, max_height: u32) -> Result<Self> {
+        Self::open_with(path, max_height, true)
+    }
+
+    fn open_with(path: &Path, max_height: u32, low_latency: bool) -> Result<Self> {
         // Checked before anything else, because Media Foundation's own failure
         // for such a file is a bare E_FAIL several calls later, which tells
         // nobody anything. The file itself says plainly what the trouble is.
@@ -130,13 +138,14 @@ impl FrameDecoder {
         // whatever the decoder natively produces.
         let mut attributes: Option<IMFAttributes> = None;
         // SAFETY: a fresh attribute store with room for two entries.
-        unsafe { MFCreateAttributes(&mut attributes, 2) }
+        unsafe { MFCreateAttributes(&mut attributes, 3) }
             .context("could not create source reader attributes")?;
         let attributes = attributes.context("attribute store was not created")?;
         // SAFETY: both attributes are valid for a source reader.
         unsafe {
             attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
             attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+            attributes.SetUINT32(&MF_LOW_LATENCY, low_latency as u32)?;
         }
 
         // SAFETY: `wide` is NUL-terminated and outlives the call.
@@ -430,6 +439,23 @@ fn bgra_to_rgba(source: &[u8], width: u32, height: u32, bottom_up: bool) -> Vec<
     }
 
     out
+}
+
+pub fn keyframe_times(path: &Path) -> Vec<f64> {
+    let Some(reader) = File::open(path).ok().and_then(|mut file| Mp4Reader::open(&mut file).ok()) else {
+        return Vec::new();
+    };
+    let Some(track) = reader.video_track() else {
+        return Vec::new();
+    };
+    let start = track.samples.first().map_or(0, |s| s.dts as i64 + s.composition_offset as i64);
+    let scale = track.timescale.max(1) as f64;
+    track
+        .samples
+        .iter()
+        .filter(|s| s.is_sync)
+        .map(|s| (s.dts as i64 + s.composition_offset as i64 - start).max(0) as f64 / scale)
+        .collect()
 }
 
 fn init_media_foundation() -> Result<()> {

@@ -12,6 +12,7 @@ use slint::{
     VecModel,
 };
 use unravel_core::trim::{self, Segment};
+use unravel_core::preview::keyframe_times;
 use unravel_core::{waveform, FrameDecoder};
 
 use super::player::{format_time, Player};
@@ -23,6 +24,7 @@ const THUMB_PITCH: f32 = 94.0;
 const HANDLE: f32 = 16.0;
 const MIN_PIECE: f64 = 1.0;
 const SILENCE: f32 = 0.001;
+const STRIP_HEIGHT: u32 = 270;
 
 thread_local! {
     static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(None) };
@@ -72,6 +74,9 @@ struct Editor {
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     drag: Option<Drag>,
+    resume: bool,
+    keys: Vec<f64>,
+    strip: Vec<Option<Image>>,
     generation: Arc<AtomicU64>,
     thumbs: Rc<VecModel<ThumbItem>>,
     lanes: Rc<VecModel<LaneItem>>,
@@ -92,6 +97,15 @@ fn pixels(frame: unravel_core::PreviewFrame) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
     buffer.make_mut_bytes().copy_from_slice(&frame.rgba);
     buffer
+}
+
+fn nearest(keys: &[f64], at: f64) -> usize {
+    let after = keys.partition_point(|&k| k < at);
+    if after > 0 && (after == keys.len() || at - keys[after - 1] < keys[after] - at) {
+        after - 1
+    } else {
+        after
+    }
 }
 
 fn overwrite(
@@ -141,9 +155,19 @@ impl Editor {
         self.undo.clear();
         self.redo.clear();
         self.drag = None;
+        self.resume = false;
+        self.keys = keyframe_times(path);
+        self.strip = vec![None; self.keys.len()];
 
         let count = (height / THUMB_PITCH).ceil() as usize;
         self.thumbs.set_vec(vec![ThumbItem::default(); count]);
+        let mut order: Vec<usize> = (0..count)
+            .map(|i| self.thumb_key(i))
+            .filter(|&k| k < self.keys.len())
+            .collect();
+        order.dedup();
+        let rest: Vec<usize> = (0..self.keys.len()).filter(|k| !order.contains(k)).collect();
+        order.extend(rest);
 
         {
             let window = self.window.unwrap();
@@ -153,25 +177,26 @@ impl Editor {
             g.set_has_frame(false);
         }
         self.sync();
+        self.sync_lanes();
 
-        let (thumb_path, generation) = (path.to_path_buf(), self.generation.clone());
+        let (strip_path, keys, generation) =
+            (path.to_path_buf(), self.keys.clone(), self.generation.clone());
         std::thread::Builder::new()
-            .name("unravel-timeline".into())
+            .name("unravel-strip".into())
             .spawn(move || {
-                let Ok(mut decoder) = FrameDecoder::open_scaled(&thumb_path, 90) else {
+                let Ok(mut decoder) = FrameDecoder::open_seeking(&strip_path, STRIP_HEIGHT) else {
                     return;
                 };
-                for index in 0..count {
+                for key in order {
                     if generation.load(Ordering::SeqCst) != id {
                         return;
                     }
-                    let centre = (index as f32 * THUMB_PITCH + 45.0) / height;
-                    let Ok(frame) = decoder.frame_at(centre as f64 * duration) else {
+                    let Ok(frame) = decoder.keyframe_at(keys[key] + 0.001) else {
                         continue;
                     };
                     let buffer = pixels(frame);
                     let sent = slint::invoke_from_event_loop(move || {
-                        with_editor(|editor| editor.thumb_ready(id, index, buffer))
+                        with_editor(|editor| editor.strip_ready(id, key, buffer))
                     });
                     if sent.is_err() {
                         return;
@@ -194,16 +219,41 @@ impl Editor {
             .unwrap();
     }
 
-    fn thumb_ready(&mut self, id: u64, index: usize, buffer: SharedPixelBuffer<Rgba8Pixel>) {
-        if self.generation.load(Ordering::SeqCst) == id {
-            self.thumbs.set_row_data(
-                index,
-                ThumbItem {
-                    image: Image::from_rgba8(buffer),
-                    ready: true,
-                },
-            );
+    fn key_at(&self, seconds: f64) -> usize {
+        self.keys
+            .partition_point(|&k| k <= seconds + 1e-6)
+            .saturating_sub(1)
+    }
+
+    fn thumb_key(&self, index: usize) -> usize {
+        let centre = (index as f32 * THUMB_PITCH + 45.0) / self.height;
+        nearest(&self.keys, centre as f64 * self.duration)
+    }
+
+    fn strip_ready(&mut self, id: u64, key: usize, buffer: SharedPixelBuffer<Rgba8Pixel>) {
+        if self.generation.load(Ordering::SeqCst) != id {
+            return;
         }
+        let image = Image::from_rgba8(buffer);
+        self.strip[key] = Some(image.clone());
+        for index in 0..self.thumbs.row_count() {
+            if self.thumb_key(index) == key {
+                self.thumbs.set_row_data(
+                    index,
+                    ThumbItem {
+                        image: image.clone(),
+                        ready: true,
+                    },
+                );
+            }
+        }
+    }
+
+    fn show_frame(&self, image: Image) {
+        let window = self.window.unwrap();
+        let g = window.global::<EditorState>();
+        g.set_frame(image);
+        g.set_has_frame(true);
     }
 
     fn peaks_ready(&mut self, id: u64, peaks: Vec<Vec<f32>>, pcm: Vec<Vec<i16>>) {
@@ -231,7 +281,6 @@ impl Editor {
         );
         g.set_can_undo(!self.undo.is_empty());
         g.set_can_redo(!self.redo.is_empty());
-        self.sync_lanes();
     }
 
     fn sync_lanes(&self) {
@@ -272,6 +321,7 @@ impl Editor {
         if let Some(snapshot) = source.pop() {
             target.push(std::mem::replace(&mut self.now, snapshot));
             self.sync();
+            self.sync_lanes();
         }
     }
 
@@ -286,10 +336,7 @@ impl Editor {
 
     fn tick(&mut self) {
         if let Some(image) = self.player.update() {
-            let window = self.window.unwrap();
-            let g = window.global::<EditorState>();
-            g.set_frame(image);
-            g.set_has_frame(true);
+            self.show_frame(image);
         }
         self.show_position();
         if !self.player.is_playing() {
@@ -355,7 +402,14 @@ impl Editor {
                 grab: y - edge,
                 recorded: false,
             },
-            None => Drag::Scrub,
+            None => {
+                if self.player.is_playing() {
+                    self.resume = true;
+                    self.player.pause();
+                    self.timer.stop();
+                }
+                Drag::Scrub
+            }
         });
         self.drag_to(y);
     }
@@ -364,7 +418,11 @@ impl Editor {
         let seconds = |px: f32| (px / self.height) as f64 * self.duration;
         match self.drag {
             Some(Drag::Scrub) => {
-                self.player.scrub(seconds(y));
+                let at = seconds(y).clamp(0.0, self.duration);
+                self.player.seek(at);
+                if let Some(image) = self.strip.get(self.key_at(at)).cloned().flatten() {
+                    self.show_frame(image);
+                }
                 self.show_position();
             }
             Some(Drag::Handle {
@@ -416,12 +474,14 @@ impl Editor {
         self.record();
         self.now.muted[track] = !self.now.muted[track];
         self.sync();
+        self.sync_lanes();
     }
 
     fn delete_lane(&mut self, track: usize) {
         self.record();
         self.now.deleted[track] = true;
         self.sync();
+        self.sync_lanes();
     }
 
     fn go_home(&mut self) {
@@ -489,6 +549,9 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
         undo: Vec::new(),
         redo: Vec::new(),
         drag: None,
+        resume: false,
+        keys: Vec::new(),
+        strip: Vec::new(),
         generation: Arc::new(AtomicU64::new(0)),
         thumbs: Rc::new(VecModel::default()),
         lanes: Rc::new(VecModel::default()),
@@ -511,9 +574,8 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
     g.on_drag(|y| with_editor(|editor| editor.drag_to(y)));
     g.on_release(|| {
         with_editor(|editor| {
-            if matches!(editor.drag.take(), Some(Drag::Scrub)) {
-                let at = editor.player.position();
-                editor.player.seek(at);
+            if matches!(editor.drag.take(), Some(Drag::Scrub)) && std::mem::take(&mut editor.resume) {
+                editor.toggle_play();
             }
         })
     });
@@ -534,4 +596,18 @@ pub fn open(window: &AppWindow, state: &Rc<RefCell<State>>, path: &Path) {
         .size()
         .to_logical(window.window().scale_factor());
     with_editor(|editor| editor.open(path, duration, frames, size.height - 120.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nearest;
+
+    #[test]
+    fn thumbnails_pick_the_closest_keyframe() {
+        let keys = [0.0, 1.0, 2.0];
+        assert_eq!(nearest(&keys, 0.2), 0);
+        assert_eq!(nearest(&keys, 0.8), 1);
+        assert_eq!(nearest(&keys, 1.4), 1);
+        assert_eq!(nearest(&keys, 9.0), 2);
+    }
 }
