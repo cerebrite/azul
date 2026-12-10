@@ -819,10 +819,11 @@ fn setup(config: &Config) -> Result<Pipeline> {
             .iter()
             .find(|g| g.process.eq_ignore_ascii_case(process))
     });
-    let name = game
-        .as_deref()
-        .and_then(|process| std::path::Path::new(process).file_stem())
-        .map_or_else(|| "Desktop".to_string(), |stem| stem.to_string_lossy().into_owned());
+    let name = known.map(|g| g.name.to_string()).unwrap_or_else(|| {
+        game.as_deref()
+            .and_then(|process| std::path::Path::new(process).file_stem())
+            .map_or_else(|| "Desktop".to_string(), |stem| stem.to_string_lossy().into_owned())
+    });
 
     let (audio, missing_audio) = start_audio(config, game);
     let ring = PacketRing::new(
