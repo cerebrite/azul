@@ -457,6 +457,7 @@ struct Pipeline {
     encoder_config: EncoderConfig,
     last_surface: Option<usize>,
     frame_index: i64,
+    origin_100ns: i64,
     encoded_frames: u64,
     duplicated_frames: u64,
 }
@@ -498,6 +499,10 @@ impl Pipeline {
         // keyframe, otherwise it would begin with up to a full GOP of frames
         // that reference pictures the file does not contain.
         let force_keyframe = self.recording_pending_keyframe;
+        self.frame_index = ((wall_100ns - self.origin_100ns)
+            * self.encoder_config.fps_numerator as i64
+            / 10_000_000)
+            .max(self.frame_index + 1);
         let mut bytes = 0;
         for packet in self
             .encoder
@@ -532,7 +537,6 @@ impl Pipeline {
 
         self.poll_audio(now);
 
-        self.frame_index += 1;
         self.encoded_frames += 1;
         Ok(bytes)
     }
@@ -821,6 +825,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
         encoder_config,
         last_surface: None,
         frame_index: 0,
+        origin_100ns: now_100ns(),
         encoded_frames: 0,
         duplicated_frames: 0,
     })
