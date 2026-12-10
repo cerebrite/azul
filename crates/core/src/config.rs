@@ -133,10 +133,13 @@ impl Default for VideoConfig {
         Self {
             codec: Codec::H264,
             fps: 60,
-            height: 0,
+            height: 1080,
             preset: Preset::P5,
             tuning: Tuning::LowLatency,
-            rate_control: RateControl::default(),
+            rate_control: RateControl::Vbr {
+                average_bitrate: 12_000_000,
+                max_bitrate: 24_000_000,
+            },
             multipass: Multipass::Disabled,
             keyframe_interval_secs: 0.5,
             b_frames: 0,

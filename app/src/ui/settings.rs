@@ -163,8 +163,8 @@ fn set_choice(config: &mut Config, key: &str, i: usize) {
                 config.video.rate_control = match i {
                     0 => RateControl::ConstantQuality { qp: 23 },
                     1 => RateControl::Vbr {
-                        average_bitrate: 20_000_000,
-                        max_bitrate: 40_000_000,
+                        average_bitrate: 12_000_000,
+                        max_bitrate: 24_000_000,
                     },
                     _ => RateControl::Cbr {
                         bitrate: 20_000_000,
