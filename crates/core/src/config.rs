@@ -394,7 +394,11 @@ impl Config {
                 .with_context(|| format!("could not create {}", parent.display()))?;
         }
         let text = toml::to_string_pretty(self).context("could not serialise the configuration")?;
-        std::fs::write(path, text).with_context(|| format!("could not write {}", path.display()))
+        let staging = path.with_extension("toml.tmp");
+        std::fs::write(&staging, text)
+            .with_context(|| format!("could not write {}", staging.display()))?;
+        std::fs::rename(&staging, path)
+            .with_context(|| format!("could not replace {}", path.display()))
     }
 
     pub fn color_settings(&self) -> ColorSettings {

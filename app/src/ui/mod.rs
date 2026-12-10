@@ -233,7 +233,7 @@ impl State {
         }
     }
 
-    fn setup(&mut self, startup_error: Option<String>) {
+    fn setup(&mut self, startup_error: Option<(&str, String)>) {
         self.toast.setup();
         window::prepare_main(self.window.unwrap().window());
         if let Some(recorder) = &self.recorder {
@@ -244,8 +244,8 @@ impl State {
             .ok();
         self.rebind_hotkeys();
         self.rescan();
-        if let Some(message) = startup_error {
-            self.toast("Capture failed", message);
+        if let Some((title, message)) = startup_error {
+            self.toast(title, message);
         }
     }
 }
@@ -296,7 +296,7 @@ fn bind(window: &AppWindow, state: &Rc<RefCell<State>>) {
     shell.on_drag_window(move || window::drag(weak.unwrap().window()));
 }
 
-pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
+pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -> Result<()> {
     let window = AppWindow::new()?;
     let (screen_width, screen_height) = window::screen_size();
     let (width, height) = (screen_width * 55 / 100, screen_height / 2);
@@ -310,8 +310,11 @@ pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
 
     let (recorder, startup_error) = match Recorder::start(config.clone()) {
         Ok(recorder) => (Some(recorder), None),
-        Err(e) => (None, Some(format!("{e:#}"))),
+        Err(e) => (None, Some(("Capture failed", format!("{e:#}")))),
     };
+    let startup_error = config_error
+        .map(|message| ("Settings could not load", message))
+        .or(startup_error);
     let state = Rc::new(RefCell::new(State {
         window: window.as_weak(),
         config,

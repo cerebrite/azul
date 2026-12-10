@@ -57,15 +57,19 @@ fn main() -> Result<()> {
 
     let config_path = config_path_from(&args);
 
-    let config = Config::load_or_create(&config_path)
-        .with_context(|| format!("could not load {}", config_path.display()))?;
+    let loaded = Config::load_or_create(&config_path)
+        .with_context(|| format!("could not load {}", config_path.display()));
 
     // The window is the default; --headless keeps the original console mode for
     // running it minimised, from a script, or on a machine with no desktop
     // session to spare.
     if !args.iter().any(|a| a == "--headless") {
-        return ui::run(config, config_path);
+        return match loaded {
+            Ok(config) => ui::run(config, config_path, None),
+            Err(e) => ui::run(Config::default(), config_path, Some(format!("{e:#}"))),
+        };
     }
+    let config = loaded?;
 
     let hotkeys = HotkeyManager::new(vec![
         (config.hotkeys.save_clip.to_binding()?, Action::SaveClip),
