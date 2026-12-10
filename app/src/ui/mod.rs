@@ -6,6 +6,7 @@ mod keybind;
 mod loader;
 mod player;
 mod settings;
+mod startup;
 mod toast;
 mod tray;
 mod window;
@@ -66,6 +67,7 @@ pub struct State {
     pub pending: bool,
     pub presence: discord::Presence,
     pub tray: Option<Tray>,
+    shown: bool,
 }
 
 impl State {
@@ -148,7 +150,12 @@ impl State {
 
     pub fn show_window(&mut self) {
         let window = self.window.unwrap();
+        let first = !self.shown;
         window.show().unwrap();
+        if first {
+            self.shown = true;
+            window::prepare_main(window.window());
+        }
         window::foreground(window.window());
         self.rescan();
         self.toast.flush();
@@ -346,6 +353,7 @@ fn build(config: Config, config_path: PathBuf) -> AppWindow {
         pending: false,
         presence: discord::Presence::start(),
         tray: None,
+        shown: false,
     }));
     STATE.with(|slot| *slot.borrow_mut() = Some(state.clone()));
 
@@ -356,19 +364,29 @@ fn build(config: Config, config_path: PathBuf) -> AppWindow {
     window
 }
 
-pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -> Result<()> {
-    let splash = Loader::new()?;
-    window::centre(splash.window(), 320);
-    splash.show()?;
-    let painted = Rc::new(std::cell::Cell::new(false));
-    splash.window().set_rendering_notifier({
-        let painted = painted.clone();
-        move |state, _| {
-            if matches!(state, RenderingState::AfterRendering) {
-                painted.set(true);
+pub fn run(
+    config: Config,
+    config_path: PathBuf,
+    config_error: Option<String>,
+    minimized: bool,
+) -> Result<()> {
+    let painted = Rc::new(std::cell::Cell::new(minimized));
+    let splash = if minimized {
+        None
+    } else {
+        let splash = Loader::new()?;
+        window::centre(splash.window(), 320);
+        splash.show()?;
+        splash.window().set_rendering_notifier({
+            let painted = painted.clone();
+            move |state, _| {
+                if matches!(state, RenderingState::AfterRendering) {
+                    painted.set(true);
+                }
             }
-        }
-    })?;
+        })?;
+        Some(splash)
+    };
 
     let (done, ready) = crossbeam_channel::bounded(1);
     let (recorder_config, directory) = (config.clone(), config.output.directory.clone());
@@ -395,14 +413,18 @@ pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -
         if !painted.get() {
             return;
         }
-        let elapsed = begun.get_or_insert_with(Instant::now).elapsed();
-        let progress = (elapsed.as_secs_f32() / DRAW).min(1.0);
-        splash.set_drawn(loader::partial(loader::ease(progress)).into());
-        if progress >= 1.0 {
-            drawn.get_or_insert_with(Instant::now);
+        if let Some(splash) = &splash {
+            let elapsed = begun.get_or_insert_with(Instant::now).elapsed();
+            let progress = (elapsed.as_secs_f32() / DRAW).min(1.0);
+            splash.set_drawn(loader::partial(loader::ease(progress)).into());
+            if progress >= 1.0 {
+                drawn.get_or_insert_with(Instant::now);
+            }
         }
         let Some(window) = &app else {
-            window::skip_taskbar(splash.window());
+            if let Some(splash) = &splash {
+                window::skip_taskbar(splash.window());
+            }
             let (config, config_path) = startup.take().unwrap();
             app = Some(build(config, config_path));
             return;
@@ -426,13 +448,18 @@ pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -
             });
             loaded = true;
         }
-        if !drawn.is_some_and(|at: Instant| at.elapsed() >= HOLD) {
-            return;
+        if let Some(splash) = &splash {
+            if !drawn.is_some_and(|at: Instant| at.elapsed() >= HOLD) {
+                return;
+            }
+            splash.hide().unwrap();
+            window.show().unwrap();
+            window::prepare_main(window.window());
+            with_state(|state| {
+                state.shown = true;
+                state.toast.flush();
+            });
         }
-        splash.hide().unwrap();
-        window.show().unwrap();
-        window::prepare_main(window.window());
-        with_state(|state| state.toast.flush());
         handle.upgrade().unwrap().stop();
     });
     slint::run_event_loop_until_quit()?;

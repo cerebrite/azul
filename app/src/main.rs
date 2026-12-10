@@ -56,6 +56,7 @@ fn main() -> Result<()> {
     }
 
     let config_path = config_path_from(&args);
+    let minimized = args.iter().any(|a| a == "--minimized");
 
     let loaded = Config::load_or_create(&config_path)
         .with_context(|| format!("could not load {}", config_path.display()));
@@ -65,8 +66,8 @@ fn main() -> Result<()> {
     // session to spare.
     if !args.iter().any(|a| a == "--headless") {
         return match loaded {
-            Ok(config) => ui::run(config, config_path, None),
-            Err(e) => ui::run(Config::default(), config_path, Some(format!("{e:#}"))),
+            Ok(config) => ui::run(config, config_path, None, minimized),
+            Err(e) => ui::run(Config::default(), config_path, Some(format!("{e:#}")), minimized),
         };
     }
     let config = loaded?;
@@ -280,6 +281,7 @@ fn print_help() {
 
 usage:
   azul [--config <path>]   open the window
+  azul --minimized         start in the tray with no window
   azul --headless          run the replay buffer with no window
   azul --list              list capturable displays and windows
   azul --recover           mux any recording interrupted by a crash

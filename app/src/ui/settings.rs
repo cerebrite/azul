@@ -7,7 +7,7 @@ use azul_audio::{microphones, AudioSource};
 use azul_core::Config;
 use azul_nvenc::{Codec, Preset, RateControl};
 
-use super::{keybind, AppWindow, SettingsCard, SettingsRow, SettingsState, State, ToastState};
+use super::{keybind, startup, AppWindow, SettingsCard, SettingsRow, SettingsState, State, ToastState};
 
 const HEIGHTS: [u32; 5] = [0, 2160, 1440, 1080, 720];
 const HEIGHT_LABELS: [&str; 5] = ["Source", "2160p", "1440p", "1080p", "720p"];
@@ -466,6 +466,9 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             let mut state = state.borrow_mut();
             set_flag(&mut state.config, &key, on);
             persist(&state);
+            if key.starts_with("general.") {
+                startup::apply(&state.config.general);
+            }
             if restarts(&key) {
                 state.pending = true;
             }
