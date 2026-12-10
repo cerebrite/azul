@@ -6,7 +6,7 @@ use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use azul_core::config::Game;
 
 const CLIENT_ID: &str = "1580608893191725078";
-const REPO: &str = "https://github.com/cerebrite/azul";
+const SITE: &str = "https://getazul.cc";
 
 pub struct Presence(Sender<Option<&'static Game>>);
 
@@ -75,6 +75,6 @@ fn activity(game: &'static Game, since: i64) -> Activity<'static> {
                 .large_text(game.name)
                 .small_image("logo")
                 .small_text("Azul")
-                .small_url(REPO),
+                .small_url(SITE),
         )
 }
