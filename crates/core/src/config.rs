@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use azul_audio::AudioSource;
 use azul_capture::{ColorMatrix, ColorRange, ColorSettings};
 use azul_nvenc::{Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal};
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use crate::hotkey::{key_from_name, Binding, Modifiers};
@@ -77,9 +78,8 @@ pub struct CaptureConfig {
     pub mode: CaptureMode,
     /// Display device name such as `\\.\DISPLAY1`, or empty for the primary.
     pub monitor: String,
-    /// Capture this window's process instead of a display, matched on the
-    /// window title. Takes precedence over `monitor` when set.
-    pub window_title: String,
+    #[serde(skip_serializing)]
+    window_title: IgnoredAny,
     pub capture_cursor: bool,
     /// The yellow capture border. Windows ignores the request on builds that
     /// do not support hiding it.
@@ -91,7 +91,7 @@ impl Default for CaptureConfig {
         Self {
             mode: CaptureMode::Screen,
             monitor: String::new(),
-            window_title: String::new(),
+            window_title: IgnoredAny,
             capture_cursor: true,
             show_border: false,
         }
@@ -292,8 +292,10 @@ impl BufferConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct OutputConfig {
     pub directory: PathBuf,
-    pub clip_prefix: String,
-    pub recording_prefix: String,
+    #[serde(skip_serializing)]
+    clip_prefix: IgnoredAny,
+    #[serde(skip_serializing)]
+    recording_prefix: IgnoredAny,
     pub upload_domain: String,
 }
 
@@ -301,8 +303,8 @@ impl Default for OutputConfig {
     fn default() -> Self {
         Self {
             directory: default_video_directory(),
-            clip_prefix: "clip".into(),
-            recording_prefix: "recording".into(),
+            clip_prefix: IgnoredAny,
+            recording_prefix: IgnoredAny,
             upload_domain: String::new(),
         }
     }
@@ -586,11 +588,17 @@ mod tests {
 
     #[test]
     fn old_output_sections_still_load() {
-        let text = "[output]
+        let text = "[capture]
+window_title = \"\"
+
+[output]
 clip_prefix = \"clip\"
+recording_prefix = \"recording\"
 ";
         let parsed: Config = toml::from_str(text).unwrap();
         assert_eq!(parsed.output.upload_domain, "");
+        let saved = toml::to_string_pretty(&parsed).unwrap();
+        assert!(!saved.contains("prefix") && !saved.contains("window_title"));
     }
 
     #[test]
