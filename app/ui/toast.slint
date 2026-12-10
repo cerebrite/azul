@@ -18,7 +18,6 @@ export component ToastOverlay inherits Rectangle {
     property <float> slide: ToastState.shown ? 1.0 : 0.0;
     property <length> hidden-x: root.right ? root.width : -340px;
     property <length> shown-x: root.right ? root.width - 364px : 24px;
-    property <length> hidden-y: root.bottom ? root.height : -86px;
     property <length> shown-y: root.bottom ? root.height - 110px : 24px;
     animate slide {
         duration: 260ms;
@@ -26,20 +25,13 @@ export component ToastOverlay inherits Rectangle {
     }
     Rectangle {
         x: root.hidden-x + (root.shown-x - root.hidden-x) * root.slide;
-        y: root.hidden-y + (root.shown-y - root.hidden-y) * root.slide;
+        y: root.shown-y;
         width: 340px;
         height: 86px;
         visible: root.slide > 0.0;
         clip: true;
         border-radius: 12px;
         background: Palette.i50;
-        Rectangle {
-            x: 0px;
-            y: 10px;
-            width: 4px;
-            height: parent.height - 20px;
-            background: Palette.i600;
-        }
         Text {
             x: 18px;
             y: 21px;
