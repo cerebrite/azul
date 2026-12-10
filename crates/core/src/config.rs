@@ -305,7 +305,7 @@ impl Default for OutputConfig {
             directory: default_video_directory(),
             clip_prefix: IgnoredAny,
             recording_prefix: IgnoredAny,
-            upload_domain: String::new(),
+            upload_domain: "clips.getazul.cc".to_string(),
         }
     }
 }
@@ -596,7 +596,7 @@ clip_prefix = \"clip\"
 recording_prefix = \"recording\"
 ";
         let parsed: Config = toml::from_str(text).unwrap();
-        assert_eq!(parsed.output.upload_domain, "");
+        assert_eq!(parsed.output.upload_domain, "clips.getazul.cc");
         let saved = toml::to_string_pretty(&parsed).unwrap();
         assert!(!saved.contains("prefix") && !saved.contains("window_title"));
     }

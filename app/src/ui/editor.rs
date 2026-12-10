@@ -25,6 +25,7 @@ const HANDLE: f32 = 16.0;
 const MIN_PIECE: f64 = 1.0;
 const SILENCE: f32 = 0.001;
 const STRIP_HEIGHT: u32 = 270;
+const POST_LIMIT: u64 = 50 * 1_048_576;
 
 thread_local! {
     static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(None) };
@@ -141,6 +142,27 @@ fn overwrite(
     })?;
     std::fs::rename(&staging, output)?;
     Ok(info)
+}
+
+fn upload(path: &Path, domain: &str, bytes: u64) -> Result<String, ureq::Error> {
+    use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+    let agent = ureq::config::Config::builder()
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .build()
+        .new_agent();
+    let text = agent
+        .post(format!("https://{domain}/upload"))
+        .header("Content-Length", bytes.to_string())
+        .content_type("video/mp4")
+        .send(File::open(path)?)?
+        .body_mut()
+        .read_to_string()?;
+    Ok(text.split('"').nth(3).unwrap_or_default().to_string())
 }
 
 impl Editor {
@@ -514,6 +536,42 @@ impl Editor {
         self.player = Player::new();
     }
 
+    fn post(&mut self) {
+        let state = self.state.borrow();
+        let bytes = std::fs::metadata(&self.path).map_or(0, |m| m.len());
+        if bytes > POST_LIMIT {
+            state.toast(
+                "Clip exceeds size limit",
+                format!("Limit is 50 MB, this clip is {} MB", bytes.div_ceil(1_048_576)),
+            );
+            return;
+        }
+        state.toast("Uploading clip", "Just a second..");
+        let domain = match state.config.output.upload_domain.trim() {
+            "" => "clips.getazul.cc".to_string(),
+            domain => domain.to_string(),
+        };
+        let path = self.path.clone();
+        std::thread::Builder::new()
+            .name("azul-post".into())
+            .spawn(move || {
+                let (title, detail) = match upload(&path, &domain, bytes) {
+                    Ok(url) => {
+                        let _ = clipboard_win::set_clipboard_string(&url);
+                        ("Link copied", url.trim_start_matches("https://").to_string())
+                    }
+                    Err(ureq::Error::StatusCode(429)) => {
+                        ("Slow down!", "You hit rate limit, try again shortly.".to_string())
+                    }
+                    Err(e) => ("Upload failed", e.to_string()),
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_state(|state| state.toast(title, detail))
+                });
+            })
+            .unwrap();
+    }
+
     fn export(&mut self) {
         self.go_home();
         self.window.unwrap().global::<Shell>().set_view(0);
@@ -597,6 +655,7 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
     g.on_cut(|| with_editor(Editor::cut));
     g.on_undo(|| with_editor(|editor| editor.restore(true)));
     g.on_redo(|| with_editor(|editor| editor.restore(false)));
+    g.on_post(|| with_editor(Editor::post));
     g.on_export_clip(|| with_editor(|editor| editor.export()));
     g.on_step(|direction| with_editor(|editor| editor.step(direction)));
     g.on_press(|y, height| with_editor(|editor| editor.press(y, height)));
