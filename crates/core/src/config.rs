@@ -221,7 +221,8 @@ pub const SUPPORTED_GAMES: &[Game] = &[
         process: "RobloxStudioBeta.exe",
         name: "Roblox Studio",
         art: "robloxstudio",
-    },    Game {
+    },
+    Game {
         process: "Cyberpunk2077.exe",
         name: "Cyberpunk 2077",
         art: "cyberpunk2077",
