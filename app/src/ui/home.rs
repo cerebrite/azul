@@ -164,7 +164,7 @@ fn is_stamp(text: &str) -> bool {
         })
 }
 
-fn parse(stem: &str) -> (String, String) {
+pub fn parse(stem: &str) -> (String, String) {
     let found = stem
         .char_indices()
         .find(|&(i, c)| c == '_' && stem.get(i + 1..i + 20).is_some_and(is_stamp));

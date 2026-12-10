@@ -145,7 +145,22 @@ fn overwrite(
     Ok(info)
 }
 
-fn upload(path: &Path, domain: &str, bytes: u64) -> Result<String, ureq::Error> {
+struct Meta {
+    game: String,
+    fps: u32,
+    height: u32,
+}
+
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn upload(path: &Path, domain: &str, bytes: u64, meta: &Meta) -> Result<String, ureq::Error> {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     let agent = ureq::config::Config::builder()
         .tls_config(
@@ -160,6 +175,9 @@ fn upload(path: &Path, domain: &str, bytes: u64) -> Result<String, ureq::Error> 
     let text = agent
         .post(format!("https://{domain}/upload"))
         .header("Content-Length", bytes.to_string())
+        .header("X-Azul-Game", encode(&meta.game))
+        .header("X-Azul-Fps", meta.fps.to_string())
+        .header("X-Azul-Height", meta.height.to_string())
         .content_type("video/mp4")
         .send(File::open(path)?)?
         .body_mut()
@@ -177,7 +195,13 @@ fn notify(title: impl Into<String>, detail: impl Into<String>) {
     let _ = slint::invoke_from_event_loop(move || with_state(|state| state.toast(title, detail)));
 }
 
-fn post_file(path: &Path, domain: &str) {
+fn post_file(path: &Path, domain: &str, fps: f64, height: f32) {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let meta = Meta {
+        game: home::parse(&stem).0,
+        fps: fps.round() as u32,
+        height: height as u32,
+    };
     let Ok(bytes) = std::fs::metadata(path).map(|m| m.len()) else {
         return notify("Upload failed", "Could not read the clip");
     };
@@ -188,7 +212,7 @@ fn post_file(path: &Path, domain: &str) {
         );
     }
     notify("Uploading clip", "Just a second..");
-    match upload(path, domain, bytes) {
+    match upload(path, domain, bytes, &meta) {
         Ok(url) => {
             let _ = clipboard_win::set_clipboard_string(&url);
             notify("Link copied", url.trim_start_matches("https://"));
@@ -586,10 +610,11 @@ impl Editor {
             return self.export(true);
         }
         let (path, domain) = (self.path.clone(), self.domain());
+        let (fps, height) = (self.fps, self.height);
         std::thread::Builder::new()
             .name("azul-post".into())
             .spawn(move || {
-                post_file(&path, &domain);
+                post_file(&path, &domain, fps, height);
                 POSTING.store(false, Ordering::SeqCst);
             })
             .unwrap();
@@ -603,6 +628,7 @@ impl Editor {
             .join(clips::EDITED)
             .join(self.path.file_name().unwrap());
         let domain = self.domain();
+        let (fps, height) = (self.fps, self.height);
         let source = self.path.clone();
         let segments: Vec<Segment> = self
             .now
@@ -641,7 +667,7 @@ impl Editor {
                 });
                 if post {
                     if exported {
-                        post_file(&target, &domain);
+                        post_file(&target, &domain, fps, height);
                     }
                     POSTING.store(false, Ordering::SeqCst);
                 }
