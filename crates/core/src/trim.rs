@@ -15,7 +15,8 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use unravel_mux::demux::TrackKind;
-use unravel_mux::mp4::{SampleData, VideoTrack};
+use unravel_audio::AacEncoder;
+use unravel_mux::mp4::{AudioTrack, SampleData, VideoTrack};
 use unravel_mux::{Mp4Builder, Mp4Reader, Sample};
 
 use crate::clip::ClipInfo;
@@ -339,6 +340,88 @@ pub fn export(
         File::create(output).with_context(|| format!("could not create {}", output.display()))?;
     let mut out = BufWriter::new(out_file);
 
+    let mut staging = File::open(source)?;
+    let bytes = builder
+        .write_staged(&mut out, Some(&mut staging))
+        .with_context(|| format!("failed writing {}", output.display()))?;
+
+    Ok(ClipInfo {
+        path: output.to_path_buf(),
+        bytes,
+        duration_secs,
+        frames,
+    })
+}
+
+pub fn mix_audio(source: &Path, output: &Path) -> Result<ClipInfo> {
+    let tracks = crate::waveform::decode(source)?;
+    let mut mixed = vec![0i16; tracks.iter().map(Vec::len).max().unwrap_or(0)];
+    for track in &tracks {
+        for (out, sample) in mixed.iter_mut().zip(track) {
+            *out = out.saturating_add(*sample);
+        }
+    }
+
+    let mut file =
+        File::open(source).with_context(|| format!("could not open {}", source.display()))?;
+    let reader = Mp4Reader::open(&mut file)?;
+    let video = reader.video_track().context("this file has no video track")?;
+    let TrackKind::Video {
+        codec,
+        width,
+        height,
+        parameter_sets,
+    } = &video.kind
+    else {
+        bail!("the video track is not a video track");
+    };
+
+    let mut builder = Mp4Builder::new(
+        VideoTrack {
+            codec: *codec,
+            width: *width,
+            height: *height,
+            timescale: video.timescale,
+        },
+        parameter_sets.clone(),
+    )?;
+    let video_id = builder.video_track();
+    for sample in &video.samples {
+        builder.push_sample(
+            video_id,
+            Sample {
+                data: SampleData::Staged {
+                    offset: sample.offset,
+                    len: sample.size,
+                },
+                dts: sample.dts,
+                duration: sample.duration,
+                composition_offset: sample.composition_offset,
+                is_sync: sample.is_sync,
+            },
+        );
+    }
+
+    let mut encoder = AacEncoder::new(crate::waveform::RATE, 2, 192_000)?;
+    let audio_id = builder.add_audio_track(AudioTrack {
+        sample_rate: crate::waveform::RATE,
+        channels: 2,
+        audio_specific_config: encoder.audio_specific_config()?,
+        name: "Audio".into(),
+    });
+    let mut packets = encoder.encode(&mixed, 0)?;
+    packets.extend(encoder.finish()?);
+    let mut dts = 0u64;
+    for packet in packets {
+        builder.push_sample(audio_id, Sample::inline(packet.data, dts, packet.frames, 0, true));
+        dts += packet.frames as u64;
+    }
+
+    let duration_secs = builder.duration_seconds();
+    let frames = builder.sample_count(video_id);
+    let mut out = BufWriter::new(
+        File::create(output).with_context(|| format!("could not create {}", output.display()))?,
+    );
     let mut staging = File::open(source)?;
     let bytes = builder
         .write_staged(&mut out, Some(&mut staging))

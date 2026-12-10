@@ -117,7 +117,12 @@ fn overwrite(
     let staging = output.with_extension("tmp");
     std::fs::create_dir_all(output.parent().unwrap())?;
     let modified = std::fs::metadata(source)?.modified()?;
-    let info = trim::export(source, &staging, segments, keep)?;
+    let mut info = trim::export(source, &staging, segments, keep)?;
+    if keep.iter().filter(|&&k| k).count() > 1 {
+        let mixed = output.with_extension("mix");
+        info = trim::mix_audio(&staging, &mixed)?;
+        std::fs::rename(&mixed, &staging)?;
+    }
     File::options()
         .write(true)
         .open(&staging)?
