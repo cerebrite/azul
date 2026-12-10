@@ -5,6 +5,7 @@
 //! context. Commands arrive over a channel and are handled between frames.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -30,9 +31,6 @@ pub enum Command {
     SaveClip,
     /// Start recording if idle, stop and mux if already running.
     ToggleRecording,
-    /// Stop or resume filling the replay buffer. Capture and encoding continue
-    /// either way, so resuming is instant.
-    SetBufferPaused(bool),
     /// Mute or unmute one audio track by index.
     SetTrackMuted(usize, bool),
     Stop,
@@ -87,6 +85,7 @@ pub struct Recorder {
     commands: Sender<Command>,
     pub events: Receiver<Event>,
     handle: Option<JoinHandle<()>>,
+    paused: Arc<AtomicBool>,
 }
 
 impl Recorder {
@@ -95,11 +94,13 @@ impl Recorder {
         let (commands, command_rx) = unbounded();
         let (events, event_rx) = unbounded();
         let (ready, ready_rx) = bounded(1);
+        let paused = Arc::new(AtomicBool::new(false));
+        let thread_paused = paused.clone();
 
         let handle = thread::Builder::new()
             .name("azul-capture".into())
             .spawn(move || {
-                if let Err(e) = drive(config, command_rx, events.clone(), ready) {
+                if let Err(e) = drive(config, &thread_paused, command_rx, events.clone(), ready) {
                     log::error!("capture pipeline stopped: {e:#}");
                     let _ = events.send(Event::Failed(format!("{e:#}")));
                 }
@@ -116,6 +117,7 @@ impl Recorder {
             commands,
             events: event_rx,
             handle: Some(handle),
+            paused,
         })
     }
 
@@ -128,7 +130,7 @@ impl Recorder {
     }
 
     pub fn set_buffer_paused(&self, paused: bool) {
-        let _ = self.commands.send(Command::SetBufferPaused(paused));
+        self.paused.store(paused, Ordering::Relaxed);
     }
 
     pub fn set_track_muted(&self, index: usize, muted: bool) {
@@ -151,6 +153,7 @@ impl Drop for Recorder {
 
 fn drive(
     config: Config,
+    paused: &AtomicBool,
     commands: Receiver<Command>,
     events: Sender<Event>,
     ready: Sender<Result<()>>,
@@ -181,7 +184,7 @@ fn drive(
         let error = match pipeline.take().map_or_else(|| setup(&config), Ok) {
             Ok(p) => {
                 setup_failed = false;
-                match run(&config, p, &commands, &events) {
+                match run(&config, p, paused, &commands, &events) {
                     Ok(true) => return Ok(()),
                     Ok(false) => continue,
                     Err(e) => Some(e),
@@ -218,6 +221,7 @@ fn game_window() -> Option<targets::WindowInfo> {
 fn run(
     config: &Config,
     mut pipeline: Pipeline,
+    paused: &AtomicBool,
     commands: &Receiver<Command>,
     events: &Sender<Event>,
 ) -> Result<bool> {
@@ -253,7 +257,6 @@ fn run(
                     let _ = events.send(Event::Failed(format!("{e:#}")));
                 }
             },
-            Ok(Command::SetBufferPaused(paused)) => pipeline.buffer_paused = paused,
             Ok(Command::SetTrackMuted(index, muted)) => {
                 if let Some(channel) = pipeline.audio.get_mut(index) {
                     channel.track.set_muted(muted);
@@ -264,6 +267,7 @@ fn run(
             Err(TryRecvError::Disconnected) => break,
         }
 
+        pipeline.buffer_paused = paused.load(Ordering::Relaxed);
         next_tick += frame_interval;
         match pipeline.tick() {
             Ok(bytes) => bytes_since_stats += bytes,

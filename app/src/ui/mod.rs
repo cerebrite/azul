@@ -115,6 +115,7 @@ impl State {
         }
         match Recorder::start(self.config.clone()) {
             Ok(recorder) => {
+                recorder.set_buffer_paused(!self.window.unwrap().global::<Shell>().get_replay_on());
                 forward(recorder.events.clone(), State::on_event);
                 self.recorder = Some(recorder);
             }
