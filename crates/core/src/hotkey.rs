@@ -137,6 +137,7 @@ pub struct HotkeyManager {
     running: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
     pub events: Receiver<Action>,
+    pub failed: Vec<Action>,
 }
 
 impl HotkeyManager {
@@ -159,8 +160,8 @@ impl HotkeyManager {
             .name("azul-hotkeys".into())
             .spawn(move || hotkey_thread(bindings, tx, ready_tx, thread_running))?;
 
-        let thread_id = match ready_rx.recv() {
-            Ok(Ok(id)) => id,
+        let (thread_id, failed) = match ready_rx.recv() {
+            Ok(Ok(ready)) => ready,
             Ok(Err(e)) => return Err(e),
             Err(_) => bail!("hotkey thread stopped before it was ready"),
         };
@@ -170,6 +171,7 @@ impl HotkeyManager {
             running,
             handle: Some(handle),
             events,
+            failed,
         })
     }
 }
@@ -197,13 +199,14 @@ impl Drop for HotkeyManager {
 fn hotkey_thread(
     bindings: Vec<(Binding, Action)>,
     events: Sender<Action>,
-    ready: Sender<Result<u32>>,
+    ready: Sender<Result<(u32, Vec<Action>)>>,
     running: Arc<AtomicBool>,
 ) {
     // SAFETY: no arguments, no failure mode.
     let thread_id = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
 
     let mut registered: Vec<(i32, Action)> = Vec::new();
+    let mut failed = Vec::new();
     let (mouse, keys): (Vec<_>, Vec<_>) = bindings
         .into_iter()
         .partition(|(binding, _)| (MOUSE3..=MOUSE5).contains(&binding.key));
@@ -211,10 +214,14 @@ fn hotkey_thread(
     let hook = if mouse.is_empty() {
         None
     } else {
+        let actions: Vec<Action> = mouse.iter().map(|(_, action)| *action).collect();
         MOUSE.set(Some((mouse, events.clone())));
         // SAFETY: the callback is a static function and this thread pumps messages for it.
         unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) }
-            .map_err(|e| log::warn!("mouse hotkeys unavailable: {e}"))
+            .map_err(|e| {
+                log::warn!("mouse hotkeys unavailable: {e}");
+                failed.extend(actions);
+            })
             .ok()
     };
     for (index, (binding, action)) in keys.iter().enumerate() {
@@ -224,11 +231,14 @@ fn hotkey_thread(
         let result = unsafe { RegisterHotKey(None, id, binding.modifiers.to_sys(), binding.key) };
         match result {
             Ok(()) => registered.push((id, *action)),
-            Err(e) => log::warn!(
-                "hotkey {:?}+{} is already taken by another application: {e}",
-                binding.modifiers,
-                binding.key
-            ),
+            Err(e) => {
+                log::warn!(
+                    "hotkey {:?}+{} is already taken by another application: {e}",
+                    binding.modifiers,
+                    binding.key
+                );
+                failed.push(*action);
+            }
         }
     }
 
@@ -238,7 +248,7 @@ fn hotkey_thread(
         )));
         return;
     }
-    let _ = ready.send(Ok(thread_id));
+    let _ = ready.send(Ok((thread_id, failed)));
 
     let mut message = MSG::default();
     // SAFETY: `message` is a valid out pointer; a null window filters to this

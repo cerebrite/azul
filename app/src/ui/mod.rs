@@ -79,27 +79,39 @@ impl State {
     pub fn rebind_hotkeys(&mut self) {
         self.hotkeys = None;
 
-        let mut bindings = Vec::new();
-        for (binding, action) in [
+        let wanted = [
             (&self.config.hotkeys.save_clip, Action::SaveClip),
             (&self.config.hotkeys.toggle_recording, Action::ToggleRecording),
             (&self.config.hotkeys.open_window, Action::OpenWindow),
-        ] {
+        ];
+        let mut bindings = Vec::new();
+        let mut failed = Vec::new();
+        for (binding, action) in wanted {
             match binding.to_binding() {
                 Ok(binding) => bindings.push((binding, action)),
-                Err(e) => log::warn!("hotkey is unusable: {e:#}"),
+                Err(e) => {
+                    log::warn!("hotkey is unusable: {e:#}");
+                    failed.push(keybind::describe(binding));
+                }
             }
-        }
-        if bindings.is_empty() {
-            return;
         }
 
-        match HotkeyManager::new(bindings) {
-            Ok(manager) => {
-                forward(manager.events.clone(), State::on_hotkey);
-                self.hotkeys = Some(manager);
+        if !bindings.is_empty() {
+            match HotkeyManager::new(bindings) {
+                Ok(manager) => {
+                    for action in &manager.failed {
+                        if let Some((binding, _)) = wanted.iter().find(|(_, a)| a == action) {
+                            failed.push(keybind::describe(binding));
+                        }
+                    }
+                    forward(manager.events.clone(), State::on_hotkey);
+                    self.hotkeys = Some(manager);
+                }
+                Err(e) => return self.toast("Hotkeys unavailable", format!("{e:#}")),
             }
-            Err(e) => self.toast("Hotkeys unavailable", format!("{e:#}")),
+        }
+        if !failed.is_empty() {
+            self.toast("Hotkeys unavailable", failed.join(", "));
         }
     }
 
