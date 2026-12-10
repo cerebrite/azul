@@ -40,7 +40,7 @@ MinVersion=10.0.19041
 
 OutputDir=output
 OutputBaseFilename=azul-{#AppVersion}-setup
-SetupIconFile=..\assets\azul.ico
+SetupIconFile=..\assets\appicon.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

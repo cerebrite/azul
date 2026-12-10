@@ -3,10 +3,10 @@ fn main() {
 
     #[cfg(windows)]
     {
-        println!("cargo:rerun-if-changed=../assets/azul.ico");
+        println!("cargo:rerun-if-changed=../assets/appicon.ico");
 
         let mut resource = winresource::WindowsResource::new();
-        resource.set_icon("../assets/azul.ico");
+        resource.set_icon("../assets/appicon.ico");
         resource.set("FileDescription", "azul");
         resource.set("ProductName", "azul");
         resource.set("LegalCopyright", "MIT licensed");
