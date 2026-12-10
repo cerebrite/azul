@@ -352,6 +352,16 @@ impl Editor {
         if let Some(image) = self.player.update() {
             self.show_frame(image);
         }
+        let at = self.player.position();
+        if self.player.is_playing() && !self.now.pieces.iter().any(|&(s, e)| at >= s && at < e) {
+            match self.now.pieces.iter().find(|&&(s, _)| s > at) {
+                Some(&(start, _)) => self.player.seek(start),
+                None => {
+                    self.player.pause();
+                    self.player.seek(self.now.pieces[0].0);
+                }
+            }
+        }
         self.show_position();
         if !self.player.is_playing() {
             self.timer.stop();
