@@ -77,6 +77,7 @@ struct Editor {
     resume: bool,
     keys: Vec<f64>,
     strip: Vec<Option<Image>>,
+    workers: Vec<std::thread::JoinHandle<()>>,
     generation: Arc<AtomicU64>,
     thumbs: Rc<VecModel<ThumbItem>>,
     lanes: Rc<VecModel<LaneItem>>,
@@ -115,22 +116,29 @@ fn overwrite(
     keep: &[bool],
 ) -> Result<azul_core::ClipInfo> {
     let staging = output.with_extension("tmp");
-    std::fs::create_dir_all(output.parent().unwrap())?;
-    let modified = std::fs::metadata(source)?.modified()?;
-    let mut info = trim::export(source, &staging, segments, keep)?;
-    if keep.iter().filter(|&&k| k).count() > 1 {
-        let mixed = output.with_extension("mix");
-        info = trim::mix_audio(&staging, &mixed)?;
-        std::fs::rename(&mixed, &staging)?;
-    }
-    File::options()
-        .write(true)
-        .open(&staging)?
-        .set_modified(modified)?;
-    ensure!(
-        home::recycle(source),
-        "could not move the original to the Recycle Bin"
-    );
+    let mixed = output.with_extension("mix");
+    let result = (|| {
+        std::fs::create_dir_all(output.parent().unwrap())?;
+        let modified = std::fs::metadata(source)?.modified()?;
+        let mut info = trim::export(source, &staging, segments, keep)?;
+        if keep.iter().filter(|&&k| k).count() > 1 {
+            info = trim::mix_audio(&staging, &mixed)?;
+            std::fs::rename(&mixed, &staging)?;
+        }
+        File::options()
+            .write(true)
+            .open(&staging)?
+            .set_modified(modified)?;
+        ensure!(
+            home::recycle(source),
+            "could not move the original to the Recycle Bin"
+        );
+        Ok(info)
+    })();
+    let info = result.inspect_err(|_| {
+        let _ = std::fs::remove_file(&staging);
+        let _ = std::fs::remove_file(&mixed);
+    })?;
     std::fs::rename(&staging, output)?;
     Ok(info)
 }
@@ -186,7 +194,7 @@ impl Editor {
 
         let (strip_path, keys, generation) =
             (path.to_path_buf(), self.keys.clone(), self.generation.clone());
-        std::thread::Builder::new()
+        let strip = std::thread::Builder::new()
             .name("azul-strip".into())
             .spawn(move || {
                 let Ok(mut decoder) = FrameDecoder::open_seeking(&strip_path, STRIP_HEIGHT) else {
@@ -211,7 +219,7 @@ impl Editor {
             .unwrap();
 
         let (wave_path, buckets) = (path.to_path_buf(), ((height - 68.0) / 8.0).max(1.0) as usize);
-        std::thread::Builder::new()
+        let wave = std::thread::Builder::new()
             .name("azul-waveform".into())
             .spawn(move || {
                 if let Ok(pcm) = waveform::decode(&wave_path) {
@@ -222,6 +230,7 @@ impl Editor {
                 }
             })
             .unwrap();
+        self.workers = vec![strip, wave];
     }
 
     fn key_at(&self, seconds: f64) -> usize {
@@ -512,9 +521,13 @@ impl Editor {
         let keep: Vec<bool> = (0..self.tracks.len())
             .map(|i| !self.now.muted[i] && !self.now.deleted[i])
             .collect();
+        let workers = std::mem::take(&mut self.workers);
         std::thread::Builder::new()
             .name("azul-export".into())
             .spawn(move || {
+                for worker in workers {
+                    let _ = worker.join();
+                }
                 let result = overwrite(&source, &output, &segments, &keep);
                 let name = output
                     .file_name()
@@ -557,6 +570,7 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
         resume: false,
         keys: Vec::new(),
         strip: Vec::new(),
+        workers: Vec::new(),
         generation: Arc::new(AtomicU64::new(0)),
         thumbs: Rc::new(VecModel::default()),
         lanes: Rc::new(VecModel::default()),
