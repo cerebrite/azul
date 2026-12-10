@@ -17,6 +17,8 @@ use std::rc::Rc;
 use anyhow::Result;
 use crossbeam_channel::Receiver;
 use slint::{ComponentHandle, PhysicalPosition, PhysicalSize};
+use slint::winit_030::winit::event::WindowEvent;
+use slint::winit_030::{EventResult, WinitWindowAccessor};
 use unravel_core::hotkey::Action;
 use unravel_core::{Config, Event, HotkeyManager, Recorder, Stats};
 
@@ -58,6 +60,7 @@ pub struct State {
     pub clips: Vec<ClipEntry>,
     pub home: home::Home,
     pub toast: toast::Toast,
+    pub pending: bool,
     pub tray: Option<Tray>,
 }
 
@@ -95,6 +98,12 @@ impl State {
                 self.hotkeys = Some(manager);
             }
             Err(e) => self.toast("Hotkeys unavailable", format!("{e:#}")),
+        }
+    }
+
+    pub fn apply_settings(&mut self) {
+        if std::mem::take(&mut self.pending) {
+            self.restart_recorder();
         }
     }
 
@@ -237,6 +246,10 @@ impl State {
     }
 }
 
+fn defer_apply() {
+    let _ = slint::invoke_from_event_loop(|| with_state(State::apply_settings));
+}
+
 fn bind(window: &AppWindow, state: &Rc<RefCell<State>>) {
     let shell = window.global::<Shell>();
     let weak = window.as_weak();
@@ -269,6 +282,13 @@ fn bind(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let weak = weak.clone();
         move || weak.unwrap().hide().unwrap()
     });
+    shell.on_apply_settings(|| defer_apply());
+    window.window().on_winit_window_event(|_, event| {
+        if matches!(event, WindowEvent::Focused(false)) {
+            defer_apply();
+        }
+        EventResult::Propagate
+    });
     shell.on_drag_window(move || window::drag(weak.unwrap().window()));
 }
 
@@ -298,6 +318,7 @@ pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
         clips: Vec::new(),
         home: home::Home::new(),
         toast: toast::Toast::new(),
+        pending: false,
         tray: None,
     }));
     STATE.with(|slot| *slot.borrow_mut() = Some(state.clone()));

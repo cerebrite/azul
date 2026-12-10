@@ -429,7 +429,7 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             set_choice(&mut state.config, &key, index as usize);
             persist(&state);
             if restarts(&key) {
-                state.restart_recorder();
+                state.pending = true;
             }
             let window = weak.unwrap();
             let section = window.global::<SettingsState>().get_section();
@@ -443,7 +443,7 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             set_flag(&mut state.config, &key, on);
             persist(&state);
             if restarts(&key) {
-                state.restart_recorder();
+                state.pending = true;
             }
             let window = weak.unwrap();
             let section = window.global::<SettingsState>().get_section();
@@ -457,7 +457,7 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             set_text(&mut state.config, &key, &text);
             persist(&state);
             if restarts(&key) {
-                state.restart_recorder();
+                state.pending = true;
             }
             text_value(&state.config, &key).into()
         }

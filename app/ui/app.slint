@@ -264,6 +264,10 @@ export component AppWindow inherits Window {
     preferred-width: 1408px;
     preferred-height: 720px;
     forward-focus: scope;
+    property <int> view: Shell.view;
+    changed view => {
+        Shell.apply-settings();
+    }
     scope := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape && !Shell.capturing-key) {
