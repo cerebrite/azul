@@ -50,7 +50,7 @@ component Timeline inherits Rectangle {
     property <float> span: max(EditorState.duration, 0.001);
     property <length> head: EditorState.position / root.span * root.height;
     clip: true;
-    border-radius: 8px;
+    border-radius: 6px;
     for thumb[i] in EditorState.thumbs: Rectangle {
         y: i * 94px;
         width: 160px;
@@ -113,6 +113,8 @@ component Timeline inherits Rectangle {
             y: 0px;
             height: 16px;
             border-radius: 6px;
+            border-width: 1px;
+            border-color: Palette.i400;
             background: #FFFFFF;
             Rectangle {
                 x: 66px;
@@ -127,6 +129,8 @@ component Timeline inherits Rectangle {
             y: parent.height - 16px;
             height: 16px;
             border-radius: 6px;
+            border-width: 1px;
+            border-color: Palette.i400;
             background: #FFFFFF;
             Rectangle {
                 x: 66px;
@@ -159,6 +163,11 @@ component Timeline inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
+    }
+    Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Palette.i400;
     }
     TouchArea {
         pointer-event(event) => {
