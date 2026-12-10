@@ -435,7 +435,7 @@ pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -
             });
             loaded = true;
         }
-        if drawn.is_some_and(|at: Instant| at.elapsed() < HOLD) {
+        if !drawn.is_some_and(|at: Instant| at.elapsed() >= HOLD) {
             return;
         }
         splash.hide().unwrap();
