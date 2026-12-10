@@ -6,7 +6,7 @@ license.workspace = true
 description = "A replay buffer that does nothing else."
 
 [[bin]]
-name = "unravel"
+name = "unravelclip"
 path = "src/main.rs"
 
 [dependencies]
