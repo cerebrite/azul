@@ -238,6 +238,18 @@ pub fn timestamped_name(prefix: &str, when: std::time::SystemTime) -> String {
     format!("{prefix}_{year:04}-{month:02}-{day:02}_{hour:02}-{minute:02}-{second:02}.mp4")
 }
 
+pub fn unique_path(directory: &Path, prefix: &str) -> PathBuf {
+    let name = timestamped_name(prefix, local_now());
+    let stem = name.trim_end_matches(".mp4");
+    (1..)
+        .map(|n| match n {
+            1 => directory.join(&name),
+            n => directory.join(format!("{stem}_{n}.mp4")),
+        })
+        .find(|p| !p.exists() && !p.with_extension("azulpart").exists())
+        .unwrap()
+}
+
 /// Converts Unix seconds to a UTC calendar date, using Howard Hinnant's
 /// days-from-civil algorithm run in reverse. Avoids pulling in a date library
 /// for what is only ever used to name files.

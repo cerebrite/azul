@@ -598,8 +598,7 @@ impl Pipeline {
             return Ok(Event::RecordingStopped(info));
         }
 
-        let name = clip::timestamped_name(&self.name, clip::local_now());
-        let path = config.output.directory.join(name);
+        let path = clip::unique_path(&config.output.directory, &self.name);
 
         let audio: Vec<AudioTrackInfo> = self
             .audio
@@ -740,8 +739,7 @@ impl Pipeline {
             bail!("the replay buffer is empty");
         }
 
-        let name = clip::timestamped_name(&self.name, clip::local_now());
-        let path: PathBuf = config.output.directory.join(name);
+        let path = clip::unique_path(&config.output.directory, &self.name);
 
         // Audio is gathered from the instant the video range starts, so the
         // tracks line up without a separate synchronisation step.
