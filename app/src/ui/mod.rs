@@ -3,6 +3,7 @@ mod discord;
 mod editor;
 mod home;
 mod keybind;
+mod loader;
 mod player;
 mod settings;
 mod toast;
