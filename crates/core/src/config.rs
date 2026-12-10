@@ -199,7 +199,30 @@ pub enum CaptureMode {
     Game,
 }
 
-pub const SUPPORTED_GAMES: &[&str] = &["RobloxPlayerBeta.exe", "DeadByDaylight-Win64-Shipping.exe", "RobloxStudioBeta.exe"];
+#[derive(Debug)]
+pub struct Game {
+    pub process: &'static str,
+    pub name: &'static str,
+    pub art: &'static str,
+}
+
+pub const SUPPORTED_GAMES: &[Game] = &[
+    Game {
+        process: "RobloxPlayerBeta.exe",
+        name: "Roblox",
+        art: "roblox",
+    },
+    Game {
+        process: "DeadByDaylight-Win64-Shipping.exe",
+        name: "Dead by Daylight",
+        art: "dbd",
+    },
+    Game {
+        process: "RobloxStudioBeta.exe",
+        name: "Roblox Studio",
+        art: "roblox_studio",
+    },
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

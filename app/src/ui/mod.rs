@@ -1,4 +1,5 @@
 mod clips;
+mod discord;
 mod editor;
 mod home;
 mod keybind;
@@ -61,6 +62,7 @@ pub struct State {
     pub home: home::Home,
     pub toast: toast::Toast,
     pub pending: bool,
+    pub presence: discord::Presence,
     pub tray: Option<Tray>,
 }
 
@@ -225,7 +227,8 @@ impl State {
                 format!("Capturing {seconds_remaining:.0}s more, then saving"),
             ),
             Event::Failed(message) => self.toast("Something went wrong", message),
-            Event::Started { .. } | Event::WaitingForGame | Event::Stopped => {}
+            Event::Started { game, .. } => self.presence.show(game),
+            Event::WaitingForGame | Event::Stopped => self.presence.show(None),
         }
     }
 
@@ -319,6 +322,7 @@ pub fn run(config: Config, config_path: PathBuf) -> Result<()> {
         home: home::Home::new(),
         toast: toast::Toast::new(),
         pending: false,
+        presence: discord::Presence::start(),
         tray: None,
     }));
     STATE.with(|slot| *slot.borrow_mut() = Some(state.clone()));

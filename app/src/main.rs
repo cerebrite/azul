@@ -109,7 +109,7 @@ fn main() -> Result<()> {
                 Err(_) => break,
             },
             recv(recorder.events) -> event => match event {
-                Ok(Event::Started { width, height, fps }) => {
+                Ok(Event::Started { width, height, fps, .. }) => {
                     println!("capturing {width}x{height} @ {fps:.0} fps");
                 }
                 Ok(Event::ClipSaved(info)) => {

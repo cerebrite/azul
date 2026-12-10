@@ -18,7 +18,7 @@ use unravel_capture::{
 use unravel_nvenc::{Encoder, EncoderConfig};
 
 use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
-use crate::config::{AudioTrackConfig, CaptureMode, Config, SUPPORTED_GAMES};
+use crate::config::{AudioTrackConfig, CaptureMode, Config, Game, SUPPORTED_GAMES};
 use crate::recording::{AudioTrackInfo, Recording};
 use crate::ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
 
@@ -44,6 +44,7 @@ pub enum Event {
         width: u32,
         height: u32,
         fps: f64,
+        game: Option<&'static Game>,
     },
     ClipSaved(ClipInfo),
     /// A save is waiting to capture footage from after the press.
@@ -186,7 +187,7 @@ fn game_window() -> Option<targets::WindowInfo> {
     targets::windows().into_iter().find(|w| {
         SUPPORTED_GAMES
             .iter()
-            .any(|game| w.process.eq_ignore_ascii_case(game))
+            .any(|game| w.process.eq_ignore_ascii_case(game.process))
     })
 }
 
@@ -200,6 +201,7 @@ fn run(
         width: pipeline.encoder_config.width,
         height: pipeline.encoder_config.height,
         fps: pipeline.encoder_config.fps(),
+        game: pipeline.game,
     });
 
     let frame_interval = Duration::from_secs_f64(1.0 / pipeline.encoder_config.fps());
@@ -410,6 +412,7 @@ struct Pipeline {
     encoder: Encoder,
     ring: PacketRing,
     audio: Vec<AudioChannel>,
+    game: Option<&'static Game>,
     name: String,
     recording: Option<Recording>,
     /// Set while waiting for the keyframe that a new recording must start on.
@@ -754,6 +757,11 @@ fn setup(config: &Config) -> Result<Pipeline> {
         .then(game_window)
         .flatten()
         .map(|w| w.process);
+    let known = game.as_deref().and_then(|process| {
+        SUPPORTED_GAMES
+            .iter()
+            .find(|g| g.process.eq_ignore_ascii_case(process))
+    });
     let name = game
         .as_deref()
         .and_then(|process| std::path::Path::new(process).file_stem())
@@ -772,6 +780,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
         encoder,
         ring,
         audio: start_audio(config, game),
+        game: known,
         name,
         recording: None,
         recording_pending_keyframe: false,
