@@ -238,6 +238,7 @@ fn run(
     let mut bytes_since_stats = 0usize;
     let mut stopped = true;
     let mut failure = None;
+    let mut memory_warned = false;
 
     loop {
         match commands.try_recv() {
@@ -318,6 +319,17 @@ fn run(
             last_stats = now;
             pipeline.retarget_audio();
             pipeline.join_missing_audio(config);
+            let held = pipeline.ring.duration_secs();
+            if !memory_warned
+                && pipeline.ring.evicted_for_memory() > 0
+                && held < config.buffer.clip_secs + config.buffer.after_secs
+            {
+                memory_warned = true;
+                let _ = events.send(Event::Failed(format!(
+                    "The {} MB memory ceiling only holds {held:.0}s of footage",
+                    config.buffer.memory_limit_mb
+                )));
+            }
             if config.capture.mode == CaptureMode::Game && game_window().is_none() {
                 stopped = false;
                 break;
