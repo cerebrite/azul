@@ -15,10 +15,11 @@ slint::include_modules!();
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use crossbeam_channel::Receiver;
-use slint::{ComponentHandle, PhysicalPosition, PhysicalSize};
+use slint::{ComponentHandle, PhysicalPosition, PhysicalSize, RenderingState, Timer, TimerMode};
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use azul_core::hotkey::Action;
@@ -253,7 +254,6 @@ impl State {
     }
 
     fn setup(&mut self, startup_error: Option<(&str, String)>) {
-        window::prepare_main(self.window.unwrap().window());
         if let Some(recorder) = &self.recorder {
             forward(recorder.events.clone(), State::on_event);
         }
@@ -323,8 +323,12 @@ fn summary(path: &std::path::Path, seconds: f64, bytes: u64) -> String {
     format!("{:.0} MB | {seconds:.0}s | {game}", bytes as f64 / 1_048_576.0)
 }
 
-pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -> Result<()> {
-    let window = AppWindow::new()?;
+const DRAW: f32 = 1.5;
+const HOLD: Duration = Duration::from_millis(150);
+const PRELOADED: usize = 8;
+
+fn build(config: Config, config_path: PathBuf) -> AppWindow {
+    let window = AppWindow::new().unwrap();
     window
         .global::<ToastState>()
         .set_corner(config.output.toast_corner as i32);
@@ -338,18 +342,11 @@ pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -
         (screen_height - height) / 2,
     ));
 
-    let (recorder, startup_error) = match Recorder::start(config.clone()) {
-        Ok(recorder) => (Some(recorder), None),
-        Err(e) => (None, Some(("Capture failed", format!("{e:#}")))),
-    };
-    let startup_error = config_error
-        .map(|message| ("Settings could not load", message))
-        .or(startup_error);
     let state = Rc::new(RefCell::new(State {
         window: window.as_weak(),
         config,
         config_path,
-        recorder,
+        recorder: None,
         hotkeys: None,
         stats: Stats::default(),
         clips: Vec::new(),
@@ -365,9 +362,88 @@ pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -
     home::bind(&window, state.clone());
     settings::bind(&window, state.clone());
     editor::bind(&window, state.clone());
+    window
+}
 
-    window.show()?;
-    slint::invoke_from_event_loop(move || with_state(|state| state.setup(startup_error)))?;
+pub fn run(config: Config, config_path: PathBuf, config_error: Option<String>) -> Result<()> {
+    let splash = Loader::new()?;
+    window::centre(splash.window(), 320);
+    splash.show()?;
+    let painted = Rc::new(std::cell::Cell::new(false));
+    splash.window().set_rendering_notifier({
+        let painted = painted.clone();
+        move |state, _| {
+            if matches!(state, RenderingState::AfterRendering) {
+                painted.set(true);
+            }
+        }
+    })?;
+
+    let (done, ready) = crossbeam_channel::bounded(1);
+    let (recorder_config, directory) = (config.clone(), config.output.directory.clone());
+    std::thread::spawn(move || {
+        let loaded = std::thread::scope(|scope| {
+            let recorder = scope.spawn(move || Recorder::start(recorder_config));
+            let clips = clips::library(&directory, &[]);
+            let thumbs: Vec<_> = clips
+                .iter()
+                .take(PRELOADED)
+                .filter_map(|clip| Some((clip.path.clone(), home::decode(&clip.path)?)))
+                .collect();
+            (recorder.join().unwrap(), clips, thumbs)
+        });
+        let _ = done.send(loaded);
+    });
+
+    let mut startup = Some((config, config_path));
+    let mut startup_error = config_error.map(|message| ("Settings could not load", message));
+    let (mut app, mut begun, mut drawn, mut loaded) = (None, None, None, false);
+    let timer = Rc::new(Timer::default());
+    let handle = Rc::downgrade(&timer);
+    timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+        if !painted.get() {
+            return;
+        }
+        let elapsed = begun.get_or_insert_with(Instant::now).elapsed();
+        let progress = (elapsed.as_secs_f32() / DRAW).min(1.0);
+        splash.set_drawn(loader::partial(loader::ease(progress)).into());
+        if progress >= 1.0 {
+            drawn.get_or_insert_with(Instant::now);
+        }
+        let Some(window) = &app else {
+            window::skip_taskbar(splash.window());
+            let (config, config_path) = startup.take().unwrap();
+            app = Some(build(config, config_path));
+            return;
+        };
+        if !loaded {
+            let Ok((recorder, clips, thumbs)) = ready.try_recv() else {
+                return;
+            };
+            let (recorder, failure) = match recorder {
+                Ok(recorder) => (Some(recorder), None),
+                Err(e) => (None, Some(("Capture failed", format!("{e:#}")))),
+            };
+            let startup_error = startup_error.take().or(failure);
+            with_state(|state| {
+                state.recorder = recorder;
+                state.clips = clips;
+                for (path, pixels) in thumbs {
+                    state.home.thumb_ready(path, Some(pixels));
+                }
+                state.setup(startup_error);
+            });
+            loaded = true;
+        }
+        if drawn.is_some_and(|at: Instant| at.elapsed() < HOLD) {
+            return;
+        }
+        splash.hide().unwrap();
+        window.show().unwrap();
+        window::prepare_main(window.window());
+        with_state(|state| state.toast.flush());
+        handle.upgrade().unwrap().stop();
+    });
     slint::run_event_loop_until_quit()?;
     Ok(())
 }

@@ -79,7 +79,7 @@ impl Home {
         self.cache.remove(path);
     }
 
-    fn thumb_ready(&mut self, path: PathBuf, pixels: Option<SharedPixelBuffer<Rgba8Pixel>>) {
+    pub fn thumb_ready(&mut self, path: PathBuf, pixels: Option<SharedPixelBuffer<Rgba8Pixel>>) {
         self.pending.remove(&path);
         let Some(pixels) = pixels else {
             return;
@@ -140,7 +140,7 @@ pub fn recycle(path: &Path) -> bool {
     unsafe { SHFileOperationW(&mut operation) == 0 }
 }
 
-fn decode(path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+pub fn decode(path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let mut decoder = FrameDecoder::open_scaled(path, 162).ok()?;
     let frame = decoder
         .frame_at(1.0)
