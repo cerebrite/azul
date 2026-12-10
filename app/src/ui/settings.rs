@@ -111,7 +111,6 @@ fn text_value(config: &Config, key: &str) -> String {
         "buffer.after" => config.buffer.after_secs.to_string(),
         "buffer.memory" => config.buffer.memory_limit_mb.to_string(),
         "output.directory" => config.output.directory.display().to_string(),
-        "output.domain" => config.output.upload_domain.clone(),
         _ => String::new(),
     }
 }
@@ -135,7 +134,6 @@ fn set_text(config: &mut Config, key: &str, text: &str) {
         ("buffer.after", Some(v)) => config.buffer.after_secs = v.round().clamp(0.0, 60.0),
         ("buffer.memory", Some(v)) => config.buffer.memory_limit_mb = v.max(64.0) as usize,
         ("output.directory", _) if !text.is_empty() => config.output.directory = text.into(),
-        ("output.domain", _) => config.output.upload_domain = text.to_string(),
         _ => {}
     }
 }
@@ -202,6 +200,8 @@ fn set_flag(config: &mut Config, key: &str, on: bool) {
         "video.aq" => config.video.adaptive_quantization = on,
         "video.chroma" => config.video.full_chroma = on,
         "audio.enabled" => config.audio.enabled = on,
+        "general.startup" => config.general.launch_on_startup = on,
+        "general.minimized" => config.general.start_minimized = on,
         _ => {}
     }
 }
@@ -225,6 +225,23 @@ fn rate_index(config: &Config) -> usize {
 fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
     match section {
         0 => {
+            let general = &config.general;
+            let mut rows = vec![
+                pick(
+                    "Toast position",
+                    "output.toast",
+                    &["Top left", "Top right", "Bottom left", "Bottom right"],
+                    CORNERS.iter().position(|&c| c == config.output.toast_corner),
+                    String::new(),
+                ),
+                toggle("Launch on startup", "general.startup", general.launch_on_startup),
+            ];
+            if general.launch_on_startup {
+                rows.push(toggle("Start minimized", "general.minimized", general.start_minimized));
+            }
+            vec![rows]
+        }
+        1 => {
             let mut rows = vec![pick(
                 "Mode",
                 "capture.mode",
@@ -267,7 +284,7 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
             ));
             vec![rows]
         }
-        1 => {
+        2 => {
             let video = &config.video;
             let rate_unit = if rate_index(config) == 0 { "" } else { "Mbps" };
             vec![
@@ -325,7 +342,7 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                 ],
             ]
         }
-        2 => {
+        3 => {
             let mut rows = vec![toggle("Audio", "audio.enabled", config.audio.enabled)];
             for (i, track) in config.audio.tracks.iter().enumerate() {
                 if let AudioSource::Microphone { device } = &track.source {
@@ -358,7 +375,7 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
             }
             vec![rows]
         }
-        3 => vec![vec![
+        4 => vec![vec![
             input("Clip length", "buffer.clip", text_value(config, "buffer.clip"), "s", false),
             input(
                 "After press",
@@ -375,25 +392,11 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                 false,
             ),
         ]],
-        4 => vec![vec![
-            pick(
-                "Toast position",
-                "output.toast",
-                &["Top left", "Top right", "Bottom left", "Bottom right"],
-                CORNERS.iter().position(|&c| c == config.output.toast_corner),
-                String::new(),
-            ),
+        5 => vec![vec![
             input(
                 "Folder",
                 "output.directory",
                 text_value(config, "output.directory"),
-                "",
-                true,
-            ),
-            input(
-                "Upload domain",
-                "output.domain",
-                text_value(config, "output.domain"),
                 "",
                 true,
             ),
@@ -419,7 +422,7 @@ fn show(window: &AppWindow, config: &Config, section: i32) {
 }
 
 fn restarts(key: &str) -> bool {
-    !key.starts_with("hotkey.") && key != "output.domain" && key != "output.toast"
+    !key.starts_with("hotkey.") && !key.starts_with("general.") && key != "output.toast"
 }
 
 fn persist(state: &State) {

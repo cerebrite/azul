@@ -18,7 +18,7 @@ export struct SettingsCard {
 export global SettingsState {
     in-out property <int> section;
     in property <[SettingsCard]> cards;
-    out property <[string]> names: ["Capture", "Video", "Audio", "Replay", "Output", "Hotkeys"];
+    out property <[string]> names: ["General", "Capture", "Video", "Audio", "Replay", "Output", "Hotkeys"];
     callback select-section(int);
     callback choose(string, int);
     callback toggle(string, bool);

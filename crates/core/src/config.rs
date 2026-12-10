@@ -14,6 +14,7 @@ use crate::hotkey::{key_from_name, Binding, Modifiers};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub general: GeneralConfig,
     pub capture: CaptureConfig,
     pub video: VideoConfig,
     pub audio: AudioConfig,
@@ -94,6 +95,22 @@ impl Default for CaptureConfig {
             window_title: IgnoredAny,
             capture_cursor: true,
             show_border: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GeneralConfig {
+    pub launch_on_startup: bool,
+    pub start_minimized: bool,
+}
+
+impl Default for GeneralConfig {
+    fn default() -> Self {
+        Self {
+            launch_on_startup: false,
+            start_minimized: true,
         }
     }
 }
