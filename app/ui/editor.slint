@@ -180,31 +180,19 @@ component Lane inherits Rectangle {
     width: 64px;
     border-radius: 12px;
     background: Palette.i100;
-    Text {
-        x: 23px;
-        y: 10px;
-        width: 18px;
-        height: 18px;
-        text: root.lane.kind == 1 ? Icons.microphone : root.lane.kind == 2 ? Icons.music-notes : Icons.monitor;
-        font-family: Icons.regular;
-        font-size: 18px;
-        color: Palette.i900;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
     Rectangle {
-        x: 6px;
-        y: 36px;
-        width: 24px;
-        height: 24px;
-        border-radius: 8px;
+        x: 10px;
+        y: 8px;
+        width: 44px;
+        height: 40px;
+        border-radius: 10px;
         background: root.lane.muted ? Palette.i600 : Palette.i50;
         Text {
             width: parent.width;
             height: parent.height;
             text: root.lane.muted ? Icons.speaker-slash : Icons.speaker-high;
             font-family: Icons.regular;
-            font-size: 14px;
+            font-size: 22px;
             color: root.lane.muted ? Palette.i50 : Palette.i600;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -213,30 +201,6 @@ component Lane inherits Rectangle {
             mouse-cursor: pointer;
             clicked => {
                 EditorState.toggle-mute(root.lane.track);
-            }
-        }
-    }
-    Rectangle {
-        x: 34px;
-        y: 36px;
-        width: 24px;
-        height: 24px;
-        border-radius: 8px;
-        background: Palette.i50;
-        Text {
-            width: parent.width;
-            height: parent.height;
-            text: Icons.trash;
-            font-family: Icons.regular;
-            font-size: 14px;
-            color: Palette.i600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                EditorState.delete-lane(root.lane.track);
             }
         }
     }
@@ -250,13 +214,7 @@ component Lane inherits Rectangle {
             y: i * 8px;
             width: max(2px, 52px * peak);
             height: 4px;
-            background: root.lane.muted ? Palette.i300 : Palette.i600;
-        }
-        Rectangle {
-            y: EditorState.position / max(EditorState.duration, 0.001) * root.area - 1.5px;
-            width: 52px;
-            height: 3px;
-            background: Palette.i900;
+            background: root.lane.muted ? Palette.i300 : (self.y + 2px > EditorState.position / max(EditorState.duration, 0.001) * root.area ? Palette.i800 : Palette.i600);
         }
     }
 }
