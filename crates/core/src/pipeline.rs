@@ -392,7 +392,12 @@ fn start_audio(config: &Config, game: Option<String>) -> Vec<AudioChannel> {
     let tracks: Vec<AudioTrackConfig> = match game {
         Some(executable) => std::iter::once(AudioTrackConfig {
             name: "Game".into(),
-            bitrate: 128_000,
+            bitrate: config
+                .audio
+                .tracks
+                .iter()
+                .find(|t| !matches!(t.source, AudioSource::Microphone { .. }))
+                .map_or(128_000, |t| t.bitrate),
             source: AudioSource::Process {
                 executable,
                 exclude: false,
