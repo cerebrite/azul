@@ -245,11 +245,9 @@ fn run(
                 }
             }
             Ok(Command::ToggleRecording) => match pipeline.toggle_recording(&config) {
-                Ok(Some(started)) => {
-                    log::info!("recording to {}", started.display());
-                    let _ = events.send(Event::RecordingStarted(started));
+                Ok(event) => {
+                    let _ = events.send(event);
                 }
-                Ok(None) => {}
                 Err(e) => {
                     log::error!("recording failed: {e:#}");
                     let _ = events.send(Event::Failed(format!("{e:#}")));
@@ -570,7 +568,7 @@ impl Pipeline {
     /// Returns the output path when a recording starts. Stopping emits its
     /// result through an event instead, because muxing happens here and the
     /// caller wants the finished file's details.
-    fn toggle_recording(&mut self, config: &Config) -> Result<Option<PathBuf>> {
+    fn toggle_recording(&mut self, config: &Config) -> Result<Event> {
         if let Some(recording) = self.recording.take() {
             let info = recording.finish()?;
             log::info!(
@@ -579,7 +577,7 @@ impl Pipeline {
                 info.duration_secs,
                 info.bytes as f64 / 1_048_576.0
             );
-            return Ok(None);
+            return Ok(Event::RecordingStopped(info));
         }
 
         let name = clip::timestamped_name(&self.name, clip::local_now());
@@ -608,8 +606,9 @@ impl Pipeline {
             now_100ns(),
         )?);
         self.recording_pending_keyframe = true;
+        log::info!("recording to {}", path.display());
 
-        Ok(Some(path))
+        Ok(Event::RecordingStarted(path))
     }
 
     fn retarget_audio(&mut self) {
