@@ -316,7 +316,7 @@ fn run(
                     config.buffer.memory_limit_mb
                 )));
             }
-            if config.capture.mode == CaptureMode::Game && game_window().is_none() {
+            if matches!(pipeline.target, CaptureTarget::Window(handle) if !targets::windows().iter().any(|w| w.handle == handle)) {
                 stopped = false;
                 break;
             }
@@ -454,6 +454,7 @@ fn open_channel(config: &Config, wanted: &AudioTrackConfig) -> Result<AudioChann
 struct Pipeline {
     device: Arc<D3dDevice>,
     capturer: Capturer,
+    target: CaptureTarget,
     converter: Converter,
     encoder: Encoder,
     ring: PacketRing,
@@ -835,6 +836,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
     Ok(Pipeline {
         device,
         capturer,
+        target,
         converter,
         encoder,
         ring,
