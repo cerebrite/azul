@@ -263,6 +263,16 @@ impl State {
         if let Some(recorder) = &self.recorder {
             forward(recorder.events.clone(), State::on_event);
         }
+        let (sender, receiver) = crossbeam_channel::unbounded();
+        std::thread::Builder::new()
+            .name("azul-show".into())
+            .spawn(move || unsafe {
+                use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
+                let event = CreateEventW(None, false, false, windows::core::w!("Local\\azul-show")).unwrap();
+                while WaitForSingleObject(event, INFINITE).0 == 0 && sender.send(()).is_ok() {}
+            })
+            .unwrap();
+        forward(receiver, |state, ()| state.show_window());
         self.tray = Tray::new()
             .map_err(|e| log::warn!("tray icon unavailable: {e:#}"))
             .ok();
@@ -340,6 +350,7 @@ fn build(config: Config, config_path: PathBuf) -> AppWindow {
         (screen_height - height) / 2,
     ));
 
+    let rpc = config.general.discord_rpc;
     let state = Rc::new(RefCell::new(State {
         window: window.as_weak(),
         config,
@@ -351,7 +362,7 @@ fn build(config: Config, config_path: PathBuf) -> AppWindow {
         home: home::Home::new(),
         toast: toast::Toast::new(&window),
         pending: false,
-        presence: discord::Presence::start(),
+        presence: discord::Presence::start(rpc),
         tray: None,
         shown: false,
     }));

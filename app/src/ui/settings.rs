@@ -202,6 +202,7 @@ fn set_flag(config: &mut Config, key: &str, on: bool) {
         "audio.enabled" => config.audio.enabled = on,
         "general.startup" => config.general.launch_on_startup = on,
         "general.minimized" => config.general.start_minimized = on,
+        "general.discord" => config.general.discord_rpc = on,
         _ => {}
     }
 }
@@ -239,6 +240,7 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
             if general.launch_on_startup {
                 rows.push(toggle("Start minimized", "general.minimized", general.start_minimized));
             }
+            rows.push(toggle("Discord RPC", "general.discord", general.discord_rpc));
             vec![rows]
         }
         1 => {
@@ -468,6 +470,9 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             persist(&state);
             if key.starts_with("general.") {
                 startup::apply(&state.config.general);
+            }
+            if key == "general.discord" {
+                state.presence.set_enabled(on);
             }
             if restarts(&key) {
                 state.pending = true;

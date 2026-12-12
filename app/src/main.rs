@@ -12,7 +12,8 @@ use azul_core::hotkey::Action;
 use azul_core::{Config, Event, HotkeyManager, Recorder};
 use windows::core::w;
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::{CreateMutexW, OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
@@ -51,6 +52,10 @@ fn main() -> Result<()> {
     unsafe {
         CreateMutexW(None, false, w!("Local\\azul"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            if let Ok(event) = OpenEventW(EVENT_MODIFY_STATE, false, w!("Local\\azul-show")) {
+                let _ = SetEvent(event);
+            }
             return Ok(());
         }
     }

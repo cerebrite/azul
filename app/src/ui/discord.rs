@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -8,10 +9,14 @@ use azul_core::config::Game;
 const CLIENT_ID: &str = "1580608893191725078";
 const SITE: &str = "https://getazul.cc";
 
-pub struct Presence(Sender<Option<&'static Game>>);
+pub struct Presence {
+    sender: Sender<Option<&'static Game>>,
+    game: Cell<Option<&'static Game>>,
+    enabled: Cell<bool>,
+}
 
 impl Presence {
-    pub fn start() -> Self {
+    pub fn start(enabled: bool) -> Self {
         let (sender, receiver) = channel::<Option<&'static Game>>();
         std::thread::Builder::new()
             .name("azul-discord".into())
@@ -49,11 +54,25 @@ impl Presence {
                 }
             })
             .unwrap();
-        Self(sender)
+        Self {
+            sender,
+            game: Cell::new(None),
+            enabled: Cell::new(enabled),
+        }
     }
 
     pub fn show(&self, game: Option<&'static Game>) {
-        let _ = self.0.send(game);
+        self.game.set(game);
+        self.send();
+    }
+
+    pub fn set_enabled(&self, enabled: bool) {
+        self.enabled.set(enabled);
+        self.send();
+    }
+
+    fn send(&self) {
+        let _ = self.sender.send(self.game.get().filter(|_| self.enabled.get()));
     }
 }
 

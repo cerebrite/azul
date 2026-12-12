@@ -104,6 +104,7 @@ impl Default for CaptureConfig {
 pub struct GeneralConfig {
     pub launch_on_startup: bool,
     pub start_minimized: bool,
+    pub discord_rpc: bool,
 }
 
 impl Default for GeneralConfig {
@@ -111,6 +112,7 @@ impl Default for GeneralConfig {
         Self {
             launch_on_startup: false,
             start_minimized: true,
+            discord_rpc: true,
         }
     }
 }
