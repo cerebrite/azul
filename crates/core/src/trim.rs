@@ -354,7 +354,7 @@ pub fn export(
     })
 }
 
-pub fn mix_audio(source: &Path, output: &Path) -> Result<ClipInfo> {
+pub(crate) fn push_mixed_audio(builder: &mut Mp4Builder, source: &Path, bitrate: u32) -> Result<()> {
     let tracks = crate::waveform::decode(source)?;
     let mut mixed = vec![0i16; tracks.iter().map(Vec::len).max().unwrap_or(0)];
     for track in &tracks {
@@ -362,7 +362,24 @@ pub fn mix_audio(source: &Path, output: &Path) -> Result<ClipInfo> {
             *out = out.saturating_add(*sample);
         }
     }
+    let mut encoder = AacEncoder::new(crate::waveform::RATE, 2, bitrate)?;
+    let audio_id = builder.add_audio_track(AudioTrack {
+        sample_rate: crate::waveform::RATE,
+        channels: 2,
+        audio_specific_config: encoder.audio_specific_config()?,
+        name: "Audio".into(),
+    });
+    let mut packets = encoder.encode(&mixed, 0)?;
+    packets.extend(encoder.finish()?);
+    let mut dts = 0u64;
+    for packet in packets {
+        builder.push_sample(audio_id, Sample::inline(packet.data, dts, packet.frames, 0, true));
+        dts += packet.frames as u64;
+    }
+    Ok(())
+}
 
+pub fn mix_audio(source: &Path, output: &Path) -> Result<ClipInfo> {
     let mut file =
         File::open(source).with_context(|| format!("could not open {}", source.display()))?;
     let reader = Mp4Reader::open(&mut file)?;
@@ -403,20 +420,7 @@ pub fn mix_audio(source: &Path, output: &Path) -> Result<ClipInfo> {
         );
     }
 
-    let mut encoder = AacEncoder::new(crate::waveform::RATE, 2, 192_000)?;
-    let audio_id = builder.add_audio_track(AudioTrack {
-        sample_rate: crate::waveform::RATE,
-        channels: 2,
-        audio_specific_config: encoder.audio_specific_config()?,
-        name: "Audio".into(),
-    });
-    let mut packets = encoder.encode(&mixed, 0)?;
-    packets.extend(encoder.finish()?);
-    let mut dts = 0u64;
-    for packet in packets {
-        builder.push_sample(audio_id, Sample::inline(packet.data, dts, packet.frames, 0, true));
-        dts += packet.frames as u64;
-    }
+    push_mixed_audio(&mut builder, source, 192_000)?;
 
     let duration_secs = builder.duration_seconds();
     let frames = builder.sample_count(video_id);

@@ -1,6 +1,7 @@
 //! Replay buffer, hotkeys, configuration and clip assembly.
 
 pub mod clip;
+pub mod compress;
 pub mod config;
 pub mod hotkey;
 pub mod pipeline;

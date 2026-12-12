@@ -25,7 +25,8 @@ const HANDLE: f32 = 16.0;
 const MIN_PIECE: f64 = 1.0;
 const SILENCE: f32 = 0.001;
 const STRIP_HEIGHT: u32 = 270;
-const POST_LIMIT: u64 = 50 * 1_048_576;
+const POST_LIMIT: u64 = 30 * 1_048_576;
+const POST_SECONDS: f64 = 31.0;
 static POSTING: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
@@ -209,14 +210,25 @@ fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
     let Ok(bytes) = std::fs::metadata(path).map(|m| m.len()) else {
         return notify("Upload failed", "Could not read the clip");
     };
+    let duration = File::open(path)
+        .ok()
+        .and_then(|mut file| azul_mux::Mp4Reader::open(&mut file).ok())
+        .map_or(0.0, |reader| reader.duration_seconds());
+    if duration > POST_SECONDS {
+        return notify("Clip too long", "Trim it to 30 seconds to post");
+    }
+    let (mut path, mut bytes, mut meta) = (path.to_path_buf(), bytes, meta);
     if bytes > POST_LIMIT {
-        return notify(
-            "Clip exceeds size limit",
-            format!("Limit is 50 MB, this clip is {} MB", bytes.div_ceil(1_048_576)),
-        );
+        notify("Compressing clip", "Just a second..");
+        let small = std::env::temp_dir().join("azul-post.mp4");
+        match azul_core::compress::compress(&path, &small, fps) {
+            Ok(info) => (path, bytes) = (small, info.bytes),
+            Err(e) => return notify("Compress failed", format!("{e:#}")),
+        }
+        meta.height = meta.height.min(720);
     }
     notify("Uploading clip", "Just a second..");
-    match upload(path, domain, bytes, &meta) {
+    match upload(&path, domain, bytes, &meta) {
         Ok(url) => {
             let _ = clipboard_win::set_clipboard_string(&url);
             notify("Link copied", url.trim_start_matches("https://"));
