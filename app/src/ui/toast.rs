@@ -33,6 +33,7 @@ struct Inner {
     window: slint::Weak<AppWindow>,
     timer: Timer,
     started: Cell<Instant>,
+    sticky: Cell<bool>,
     action: RefCell<Option<Action>>,
     queue: RefCell<VecDeque<Pending>>,
 }
@@ -70,6 +71,7 @@ fn present(inner: &Rc<Inner>, pending: Pending) {
     let window = inner.window.unwrap();
     let state = window.global::<ToastState>();
     let (glyph, error) = style(&pending.title);
+    inner.sticky.set(pending.title.starts_with("Compressing"));
     state.set_heading(pending.title.into());
     state.set_detail(pending.detail.into());
     state.set_glyph(glyph.into());
@@ -89,6 +91,10 @@ fn present(inner: &Rc<Inner>, pending: Pending) {
             let inner = weak.upgrade().unwrap();
             let window = inner.window.unwrap();
             let state = window.global::<ToastState>();
+            if inner.sticky.get() {
+                inner.timer.stop();
+                return;
+            }
             let elapsed = inner.started.get().elapsed();
             if elapsed >= HOLD {
                 let next = if window.window().is_visible() {
@@ -116,6 +122,7 @@ impl Toast {
             window: window.as_weak(),
             timer: Timer::default(),
             started: Cell::new(Instant::now()),
+            sticky: Cell::new(false),
             action: RefCell::new(None),
             queue: RefCell::new(VecDeque::new()),
         });
