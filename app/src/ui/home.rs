@@ -14,6 +14,7 @@ use windows::Win32::UI::Shell::{
 };
 
 use super::clips::{self, ClipEntry};
+use super::cloud;
 use super::{editor, with_state, AppWindow, ClipItem, HomeState, Shell, State};
 
 const MONTHS: [&str; 12] = [
@@ -56,6 +57,7 @@ impl Home {
         let present: HashSet<&PathBuf> = clips.iter().map(|clip| &clip.path).collect();
         self.cache.retain(|path, _| present.contains(path));
 
+        let posted = cloud::posted();
         let mut items = Vec::new();
         for clip in clips {
             let stem = clip.name.strip_suffix(".mp4").unwrap_or(&clip.name);
@@ -70,6 +72,7 @@ impl Home {
                 duration: clip.duration_text().into(),
                 thumb: thumb.cloned().unwrap_or_default(),
                 has_thumb: thumb.is_some(),
+                posted: posted.iter().any(|(name, _)| *name == clip.name),
             });
         }
         self.clips.set_vec(items);
@@ -104,6 +107,25 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
     let weak = window.as_weak();
     let deleting = state.clone();
     let copying = state.clone();
+    let removing = state.clone();
+    home.on_remove_clip(move |path| {
+        let domain = editor::domain(&removing.borrow().config);
+        std::thread::Builder::new()
+            .name("azul-remove".into())
+            .spawn(move || {
+                let result = cloud::remove(Path::new(path.as_str()), &domain);
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_state(|state| {
+                        match result {
+                            Ok(()) => state.toast("Removed from cloud", file_name(&path)),
+                            Err(e) => state.toast("Remove failed", e.to_string()),
+                        }
+                        state.rescan();
+                    })
+                });
+            })
+            .unwrap();
+    });
     home.on_delete_clip(move |path| {
         recycle(Path::new(path.as_str()));
         let mut state = deleting.borrow_mut();

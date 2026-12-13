@@ -13,11 +13,11 @@ use slint::{
 };
 use azul_core::trim::{self, Segment};
 use azul_core::preview::keyframe_times;
-use azul_core::{waveform, FrameDecoder};
+use azul_core::{waveform, Config, FrameDecoder};
 
 use super::player::{format_time, Player};
 use super::{
-    clips, home, with_state, AppWindow, EditorState, LaneItem, PieceItem, Shell, State, ThumbItem,
+    clips, cloud, home, with_state, AppWindow, EditorState, LaneItem, PieceItem, Shell, State, ThumbItem,
 };
 
 const THUMB_PITCH: f32 = 94.0;
@@ -39,6 +39,13 @@ fn with_editor(f: impl FnOnce(&mut Editor)) {
             f(editor);
         }
     });
+}
+
+pub fn domain(config: &Config) -> String {
+    match config.output.upload_domain.trim() {
+        "" => "clips.getazul.cc".to_string(),
+        domain => domain.to_string(),
+    }
 }
 
 pub fn wake() {
@@ -162,21 +169,17 @@ fn encode(text: &str) -> String {
         .collect()
 }
 
-fn upload(path: &Path, domain: &str, bytes: u64, meta: &Meta) -> Result<String, ureq::Error> {
-    use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-    let agent = ureq::config::Config::builder()
-        .tls_config(
-            TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .timeout_global(Some(Duration::from_secs(60)))
-        .build()
-        .new_agent();
-    let text = agent
+fn upload(
+    path: &Path,
+    domain: &str,
+    bytes: u64,
+    meta: &Meta,
+    key: &str,
+) -> Result<String, ureq::Error> {
+    let text = cloud::agent()
         .post(format!("https://{domain}/upload"))
         .header("Content-Length", bytes.to_string())
+        .header(cloud::KEY_HEADER, key)
         .header("X-Azul-Game", encode(&meta.game))
         .header("X-Azul-Fps", meta.fps.to_string())
         .header("X-Azul-Height", meta.height.to_string())
@@ -217,6 +220,11 @@ fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
     if duration > POST_SECONDS {
         return notify("Clip too long", "Trim it to 30 seconds to post");
     }
+    let key = match cloud::key() {
+        Ok(key) => key,
+        Err(e) => return notify("Upload failed", e.to_string()),
+    };
+    let clip = path.to_path_buf();
     let (mut path, mut bytes, mut meta) = (path.to_path_buf(), bytes, meta);
     if bytes > POST_LIMIT {
         notify("Compressing clip", "Just a second..");
@@ -228,10 +236,14 @@ fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
         meta.height = meta.height.min(720);
     }
     notify("Uploading clip", "Just a second..");
-    match upload(&path, domain, bytes, &meta) {
+    match upload(&path, domain, bytes, &meta, &key) {
         Ok(url) => {
             let _ = clipboard_win::set_clipboard_string(&url);
             notify("Link copied", url.trim_start_matches("https://"));
+            if let Err(e) = cloud::record(&clip, &url) {
+                log::warn!("posted clip not recorded: {e:#}");
+            }
+            let _ = slint::invoke_from_event_loop(|| with_state(State::rescan));
         }
         Err(ureq::Error::StatusCode(429)) => {
             notify("Slow down!", "You hit rate limit, try again shortly.")
@@ -601,10 +613,7 @@ impl Editor {
     }
 
     fn domain(&self) -> String {
-        match self.state.borrow().config.output.upload_domain.trim() {
-            "" => "clips.getazul.cc".to_string(),
-            domain => domain.to_string(),
-        }
+        domain(&self.state.borrow().config)
     }
 
     fn post(&mut self) {

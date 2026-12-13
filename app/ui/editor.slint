@@ -293,7 +293,7 @@ export component EditorPage inherits Rectangle {
         }
     }
     MenuBarFrame {
-        width: 427px;
+        width: 523px;
         x: (parent.width - self.width) / 2;
         y: 0px;
         MenuButton {
@@ -305,12 +305,21 @@ export component EditorPage inherits Rectangle {
                 Shell.view = 0;
             }
         }
-        MenuSeparator {
+        MenuButton {
             x: 60px;
+            y: 12px;
+            glyph: Icons.gear;
+            clicked => {
+                EditorState.go-home();
+                Shell.view = 1;
+            }
+        }
+        MenuSeparator {
+            x: 108px;
             y: 20px;
         }
         MenuButton {
-            x: 69px;
+            x: 117px;
             y: 12px;
             glyph: EditorState.playing ? Icons.pause : Icons.play;
             glyph-font: Icons.fill;
@@ -319,7 +328,7 @@ export component EditorPage inherits Rectangle {
             }
         }
         MenuButton {
-            x: 117px;
+            x: 165px;
             y: 12px;
             glyph: Icons.scissors;
             clicked => {
@@ -327,7 +336,7 @@ export component EditorPage inherits Rectangle {
             }
         }
         MenuButton {
-            x: 165px;
+            x: 213px;
             y: 12px;
             glyph: Icons.undo;
             glyph-color: EditorState.can-undo ? Palette.i600 : Palette.i400;
@@ -336,7 +345,7 @@ export component EditorPage inherits Rectangle {
             }
         }
         MenuButton {
-            x: 213px;
+            x: 261px;
             y: 12px;
             glyph: Icons.redo;
             glyph-color: EditorState.can-redo ? Palette.i600 : Palette.i400;
@@ -345,11 +354,11 @@ export component EditorPage inherits Rectangle {
             }
         }
         MenuSeparator {
-            x: 261px;
+            x: 309px;
             y: 20px;
         }
         MenuButton {
-            x: 270px;
+            x: 318px;
             y: 12px;
             glyph: Icons.cloud-up;
             clicked => {
@@ -357,7 +366,7 @@ export component EditorPage inherits Rectangle {
             }
         }
         MenuButton {
-            x: 318px;
+            x: 366px;
             y: 12px;
             glyph: Icons.export;
             clicked => {
@@ -365,16 +374,28 @@ export component EditorPage inherits Rectangle {
             }
         }
         MenuSeparator {
-            x: 366px;
+            x: 414px;
             y: 20px;
         }
         MenuButton {
-            x: 375px;
+            x: 423px;
             y: 12px;
-            glyph: Icons.sign-out;
+            glyph: Icons.minus;
             glyph-color: Palette.i700;
             clicked => {
-                Shell.quit();
+                Shell.minimize-window();
+            }
+        }
+        MenuButton {
+            x: 471px;
+            y: 12px;
+            glyph: Icons.x;
+            glyph-color: Palette.i700;
+            clicked => {
+                if (EditorState.playing) {
+                    EditorState.toggle-play();
+                }
+                Shell.hide-window();
             }
         }
     }

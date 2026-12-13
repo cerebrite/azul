@@ -1,6 +1,6 @@
 import { Palette, Icons, Shell, MenuBarFrame, MenuButton, MenuSeparator, Toggle } from "theme.slint";
 import { SettingsPage } from "settings.slint";
-import { EditorPage } from "editor.slint";
+import { EditorPage, EditorState } from "editor.slint";
 import { ToastOverlay } from "toast.slint";
 
 export { Shell } from "theme.slint";
@@ -15,6 +15,7 @@ export struct ClipItem {
     duration: string,
     thumb: image,
     has-thumb: bool,
+    posted: bool,
 }
 
 export global HomeState {
@@ -23,6 +24,7 @@ export global HomeState {
     callback delete-clip(string);
     callback copy-clip(string);
     callback reveal-clip(string);
+    callback remove-clip(string);
 }
 
 component MenuRow inherits Rectangle {
@@ -31,7 +33,7 @@ component MenuRow inherits Rectangle {
     in property <color> tint: Palette.i700;
     callback clicked();
     x: 3px;
-    width: 134px;
+    width: 166px;
     height: 36px;
     border-radius: 8px;
     background: touch.has-hover ? Palette.i100 : transparent;
@@ -129,8 +131,8 @@ component ClipCard inherits Rectangle {
     menu := PopupWindow {
         x: root.menu-x;
         y: root.menu-y;
-        width: 140px;
-        height: 114px;
+        width: 172px;
+        height: root.item.posted ? 150px : 114px;
         Rectangle {
             background: Palette.i50;
             border-width: 1px;
@@ -152,8 +154,18 @@ component ClipCard inherits Rectangle {
                     HomeState.reveal-clip(root.item.path);
                 }
             }
-            MenuRow {
+            if root.item.posted: MenuRow {
+                x: 3px;
                 y: 75px;
+                glyph: Icons.cloud-x;
+                label: "Remove from Cloud";
+                tint: #E5484D;
+                clicked => {
+                    HomeState.remove-clip(root.item.path);
+                }
+            }
+            MenuRow {
+                y: root.item.posted ? 111px : 75px;
                 glyph: Icons.trash;
                 label: "Delete";
                 tint: #E5484D;
@@ -180,13 +192,12 @@ component HomePage inherits Flickable {
 }
 
 component MainBar inherits MenuBarFrame {
-    width: 331px;
+    width: 379px;
     MenuButton {
         x: 12px;
         y: 12px;
         glyph: Icons.house;
         active: Shell.view == 0;
-        glyph-color: Shell.view == 0 ? Palette.i600 : Palette.i400;
         clicked => {
             Shell.view = 0;
         }
@@ -196,7 +207,6 @@ component MainBar inherits MenuBarFrame {
         y: 12px;
         glyph: Icons.gear;
         active: Shell.view == 1;
-        glyph-color: Shell.view == 1 ? Palette.i600 : Palette.i400;
         clicked => {
             Shell.view = 1;
         }
@@ -241,10 +251,19 @@ component MainBar inherits MenuBarFrame {
     MenuButton {
         x: 279px;
         y: 12px;
-        glyph: Icons.sign-out;
+        glyph: Icons.minus;
         glyph-color: Palette.i700;
         clicked => {
-            Shell.quit();
+            Shell.minimize-window();
+        }
+    }
+    MenuButton {
+        x: 327px;
+        y: 12px;
+        glyph: Icons.x;
+        glyph-color: Palette.i700;
+        clicked => {
+            Shell.hide-window();
         }
     }
 }
@@ -260,11 +279,21 @@ export component AppWindow inherits Window {
     property <int> view: Shell.view;
     changed view => {
         Shell.apply-settings();
+        if (self.view != 2) {
+            scope.focus();
+        }
     }
     scope := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Escape && !Shell.capturing-key) {
-                Shell.hide-window();
+                if (Shell.view == 0) {
+                    Shell.hide-window();
+                } else {
+                    if (Shell.view == 2) {
+                        EditorState.go-home();
+                    }
+                    Shell.view = 0;
+                }
                 accept
             } else {
                 reject

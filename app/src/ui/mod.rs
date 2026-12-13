@@ -1,4 +1,5 @@
 mod clips;
+mod cloud;
 mod discord;
 mod editor;
 mod home;
@@ -152,6 +153,7 @@ impl State {
         let window = self.window.unwrap();
         let first = !self.shown;
         window.show().unwrap();
+        window.window().set_minimized(false);
         if first {
             self.shown = true;
             window::prepare_main(window.window());
@@ -304,9 +306,9 @@ fn bind(window: &AppWindow, state: &Rc<RefCell<State>>) {
         let state = state.clone();
         move || clips::open_externally(&state.borrow().config.output.directory)
     });
-    shell.on_quit({
-        let state = state.clone();
-        move || state.borrow_mut().quit()
+    shell.on_minimize_window({
+        let weak = weak.clone();
+        move || weak.unwrap().window().set_minimized(true)
     });
     shell.on_hide_window({
         let weak = weak.clone();
