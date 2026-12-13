@@ -341,7 +341,7 @@ fn build(config: Config, config_path: PathBuf) -> AppWindow {
         .global::<ToastState>()
         .set_corner(config.output.toast_corner as i32);
     let (screen_width, screen_height) = window::screen_size();
-    let (width, height) = (screen_width * 55 / 100, screen_height / 2);
+    let (width, height) = (screen_width * 63 / 100, screen_height / 2);
     window
         .window()
         .set_size(PhysicalSize::new(width as u32, height as u32));

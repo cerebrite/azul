@@ -385,10 +385,11 @@ export component EditorPage inherits Rectangle {
         height: root.height - 120px;
     }
     Rectangle {
-        x: 224px;
-        y: 88px;
-        width: root.video-right - 224px;
-        height: root.height - 120px;
+        property <float> ratio: EditorState.has-frame ? EditorState.frame.width / EditorState.frame.height : 16 / 9;
+        x: 224px + (root.video-right - 224px - self.width) / 2;
+        y: 88px + (root.height - 120px - self.height) / 2;
+        width: min(root.video-right - 224px, (root.height - 120px) * self.ratio);
+        height: self.width / self.ratio;
         border-radius: 12px;
         clip: true;
         background: @linear-gradient(90deg, Palette.i200 0%, Palette.i300 100%);
@@ -396,7 +397,7 @@ export component EditorPage inherits Rectangle {
             width: parent.width;
             height: parent.height;
             source: EditorState.frame;
-            image-fit: cover;
+            image-fit: contain;
         }
         TouchArea {
             clicked => {

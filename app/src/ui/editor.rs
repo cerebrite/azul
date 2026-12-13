@@ -287,6 +287,14 @@ impl Editor {
             g.set_playing(false);
             g.set_has_frame(false);
         }
+        if let Ok(pcm) = waveform::decode(path) {
+            let buckets = ((height - 68.0) / 8.0).max(1.0) as usize;
+            let peaks = waveform::peaks(&pcm, duration, buckets);
+            if peaks.len() == self.tracks.len() {
+                self.peaks = peaks;
+                self.player.set_audio(pcm);
+            }
+        }
         self.sync();
         self.sync_lanes();
 
@@ -316,19 +324,7 @@ impl Editor {
             })
             .unwrap();
 
-        let (wave_path, buckets) = (path.to_path_buf(), ((height - 68.0) / 8.0).max(1.0) as usize);
-        let wave = std::thread::Builder::new()
-            .name("azul-waveform".into())
-            .spawn(move || {
-                if let Ok(pcm) = waveform::decode(&wave_path) {
-                    let peaks = waveform::peaks(&pcm, duration, buckets);
-                    let _ = slint::invoke_from_event_loop(move || {
-                        with_editor(|editor| editor.peaks_ready(id, peaks, pcm))
-                    });
-                }
-            })
-            .unwrap();
-        self.workers = vec![strip, wave];
+        self.workers = vec![strip];
     }
 
     fn key_at(&self, seconds: f64) -> usize {
@@ -366,14 +362,6 @@ impl Editor {
         let g = window.global::<EditorState>();
         g.set_frame(image);
         g.set_has_frame(true);
-    }
-
-    fn peaks_ready(&mut self, id: u64, peaks: Vec<Vec<f32>>, pcm: Vec<Vec<i16>>) {
-        if self.generation.load(Ordering::SeqCst) == id && peaks.len() == self.tracks.len() {
-            self.peaks = peaks;
-            self.player.set_audio(pcm);
-            self.sync_lanes();
-        }
     }
 
     fn sync(&self) {
