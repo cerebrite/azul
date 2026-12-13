@@ -27,6 +27,7 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct AudioConfig {
     pub enabled: bool,
+    pub game_music: bool,
     /// Each entry becomes its own track in the MP4, so sources can be muted
     /// and balanced separately in an editor instead of being mixed down at
     /// capture time.
@@ -37,6 +38,7 @@ impl Default for AudioConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            game_music: false,
             tracks: vec![
                 AudioTrackConfig {
                     name: "Desktop".into(),

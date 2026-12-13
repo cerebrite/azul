@@ -407,7 +407,11 @@ fn start_audio(config: &Config, game: Option<String>) -> (Vec<AudioChannel>, Vec
                 .audio
                 .tracks
                 .iter()
-                .filter(|t| matches!(t.source, AudioSource::Microphone { .. }))
+                .filter(|t| match t.source {
+                    AudioSource::Microphone { .. } => true,
+                    AudioSource::Process { exclude, .. } => !exclude && config.audio.game_music,
+                    AudioSource::SystemLoopback => false,
+                })
                 .cloned(),
         )
         .collect(),
