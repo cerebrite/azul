@@ -5,7 +5,6 @@
 //! else, which keeps hotkey response independent of how busy the capture
 //! pipeline is.
 
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -13,14 +12,20 @@ use std::thread;
 use anyhow::{bail, Result};
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use serde::{Deserialize, Serialize};
+use windows::core::w;
+use windows::Win32::Foundation::LPARAM;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL,
     MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Input::{
+    GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
+    RIDEV_INPUTSINK, RID_INPUT, RIM_TYPEMOUSE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
-    MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_HOTKEY, WM_MBUTTONDOWN, WM_QUIT, WM_XBUTTONDOWN,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, PostThreadMessageW,
+    HWND_MESSAGE, MSG, RI_MOUSE_BUTTON_3_DOWN, RI_MOUSE_BUTTON_4_DOWN, RI_MOUSE_BUTTON_5_DOWN,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_HOTKEY, WM_INPUT, WM_QUIT,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -71,11 +76,6 @@ const MOUSE3: u32 = 0x04;
 const MOUSE4: u32 = 0x05;
 const MOUSE5: u32 = 0x06;
 
-thread_local! {
-    static MOUSE: RefCell<Option<(Vec<(Binding, Action)>, Sender<Action>)>> =
-        const { RefCell::new(None) };
-}
-
 // Extra held modifiers are allowed, so a bare side button still works while a game holds Shift.
 fn mouse_action(bindings: &[(Binding, Action)], key: u32, held: Modifiers) -> Option<Action> {
     bindings
@@ -90,7 +90,10 @@ fn mouse_action(bindings: &[(Binding, Action)], key: u32, held: Modifiers) -> Op
         })
         .max_by_key(|(b, _)| {
             let m = b.modifiers;
-            [m.ctrl, m.alt, m.shift, m.win].iter().filter(|on| **on).count()
+            [m.ctrl, m.alt, m.shift, m.win]
+                .iter()
+                .filter(|on| **on)
+                .count()
         })
         .map(|(_, action)| *action)
 }
@@ -100,35 +103,30 @@ fn is_down(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(key.0 as i32) < 0 }
 }
 
-unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 {
-        let key = match wparam.0 as u32 {
-            WM_MBUTTONDOWN => Some(MOUSE3),
-            WM_XBUTTONDOWN => {
-                // SAFETY: for a low-level mouse hook `lparam` points at an MSLLHOOKSTRUCT.
-                let data = unsafe { (*(lparam.0 as *const MSLLHOOKSTRUCT)).mouseData };
-                Some(if data >> 16 == 1 { MOUSE4 } else { MOUSE5 })
-            }
-            _ => None,
-        };
-        if let Some(key) = key {
-            let held = Modifiers {
-                ctrl: is_down(VK_CONTROL),
-                alt: is_down(VK_MENU),
-                shift: is_down(VK_SHIFT),
-                win: is_down(VK_LWIN) || is_down(VK_RWIN),
-            };
-            MOUSE.with_borrow(|slot| {
-                if let Some((bindings, events)) = slot {
-                    if let Some(action) = mouse_action(bindings, key, held) {
-                        let _ = events.send(action);
-                    }
-                }
-            });
-        }
+fn raw_mouse_button(lparam: LPARAM) -> Option<u32> {
+    let mut input = RAWINPUT::default();
+    let mut size = std::mem::size_of::<RAWINPUT>() as u32;
+    let read = unsafe {
+        GetRawInputData(
+            HRAWINPUT(lparam.0 as _),
+            RID_INPUT,
+            Some(&mut input as *mut RAWINPUT as *mut _),
+            &mut size,
+            std::mem::size_of::<RAWINPUTHEADER>() as u32,
+        )
+    };
+    if read == u32::MAX || input.header.dwType != RIM_TYPEMOUSE.0 {
+        return None;
     }
-    // SAFETY: passes the event on unchanged, so the game still receives the click.
-    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    let flags = unsafe { input.data.mouse.Anonymous.Anonymous.usButtonFlags } as u32;
+    [
+        (RI_MOUSE_BUTTON_3_DOWN, MOUSE3),
+        (RI_MOUSE_BUTTON_4_DOWN, MOUSE4),
+        (RI_MOUSE_BUTTON_5_DOWN, MOUSE5),
+    ]
+    .into_iter()
+    .find(|(bit, _)| flags & bit != 0)
+    .map(|(_, key)| key)
 }
 
 /// Owns the hotkey thread; dropping it unregisters everything.
@@ -210,19 +208,42 @@ fn hotkey_thread(
     let (mouse, keys): (Vec<_>, Vec<_>) = bindings
         .into_iter()
         .partition(|(binding, _)| (MOUSE3..=MOUSE5).contains(&binding.key));
-    // `RegisterHotKey` ignores mouse buttons, so those go through a low-level hook.
-    let hook = if mouse.is_empty() {
+    let sink = if mouse.is_empty() {
         None
     } else {
-        let actions: Vec<Action> = mouse.iter().map(|(_, action)| *action).collect();
-        MOUSE.set(Some((mouse, events.clone())));
-        // SAFETY: the callback is a static function and this thread pumps messages for it.
-        unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) }
-            .map_err(|e| {
-                log::warn!("mouse hotkeys unavailable: {e}");
-                failed.extend(actions);
-            })
-            .ok()
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                None,
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+        }
+        .and_then(|hwnd| {
+            let device = RAWINPUTDEVICE {
+                usUsagePage: 1,
+                usUsage: 2,
+                dwFlags: RIDEV_INPUTSINK,
+                hwndTarget: hwnd,
+            };
+            unsafe {
+                RegisterRawInputDevices(&[device], std::mem::size_of::<RAWINPUTDEVICE>() as u32)
+            }
+            .map(|()| hwnd)
+        })
+        .map_err(|e| {
+            log::warn!("mouse hotkeys unavailable: {e}");
+            failed.extend(mouse.iter().map(|(_, action)| *action));
+        })
+        .ok()
     };
     for (index, (binding, action)) in keys.iter().enumerate() {
         let id = index as i32 + 1;
@@ -242,7 +263,7 @@ fn hotkey_thread(
         }
     }
 
-    if registered.is_empty() && hook.is_none() {
+    if registered.is_empty() && sink.is_none() {
         let _ = ready.send(Err(anyhow::anyhow!(
             "every hotkey was already registered by another application"
         )));
@@ -257,7 +278,22 @@ fn hotkey_thread(
         if !running.load(Ordering::Acquire) {
             break;
         }
-        if message.message == WM_HOTKEY {
+        if message.message == WM_INPUT {
+            if let Some(key) = raw_mouse_button(message.lParam) {
+                let held = Modifiers {
+                    ctrl: is_down(VK_CONTROL),
+                    alt: is_down(VK_MENU),
+                    shift: is_down(VK_SHIFT),
+                    win: is_down(VK_LWIN) || is_down(VK_RWIN),
+                };
+                if let Some(action) = mouse_action(&mouse, key, held) {
+                    if events.send(action).is_err() {
+                        break;
+                    }
+                }
+            }
+            unsafe { DispatchMessageW(&message) };
+        } else if message.message == WM_HOTKEY {
             let id = message.wParam.0 as i32;
             if let Some((_, action)) = registered.iter().find(|(hid, _)| *hid == id) {
                 if events.send(*action).is_err() {
@@ -273,10 +309,9 @@ fn hotkey_thread(
             let _ = UnregisterHotKey(None, id);
         }
     }
-    if let Some(hook) = hook {
-        // SAFETY: the hook was installed by this thread.
+    if let Some(hwnd) = sink {
         unsafe {
-            let _ = UnhookWindowsHookEx(hook);
+            let _ = DestroyWindow(hwnd);
         }
     }
 }
@@ -383,7 +418,10 @@ mod tests {
             shift: true,
             ..Default::default()
         };
-        assert_eq!(mouse_action(&bindings, MOUSE4, shift), Some(Action::SaveClip));
+        assert_eq!(
+            mouse_action(&bindings, MOUSE4, shift),
+            Some(Action::SaveClip)
+        );
         assert_eq!(
             mouse_action(&bindings, MOUSE4, ctrl.modifiers),
             Some(Action::ToggleRecording)
