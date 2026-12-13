@@ -234,12 +234,17 @@ fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
             Err(e) => return notify("Compress failed", format!("{e:#}")),
         }
         if bytes > POST_LIMIT {
+            let _ = std::fs::remove_file(&path);
             return notify("Clip too large", "Trim it shorter to post");
         }
         meta.height = meta.height.min(720);
     }
     notify("Uploading clip", "Just a second..");
-    match upload(&path, domain, bytes, &meta, &key) {
+    let result = upload(&path, domain, bytes, &meta, &key);
+    if path != clip {
+        let _ = std::fs::remove_file(&path);
+    }
+    match result {
         Ok(url) => {
             let _ = clipboard_win::set_clipboard_string(&url);
             notify("Link copied", url.trim_start_matches("https://"));
