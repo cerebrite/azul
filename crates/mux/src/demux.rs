@@ -84,6 +84,9 @@ impl Mp4Reader {
                     tracks.push(track);
                 }
             }
+            if header.end <= cursor {
+                break;
+            }
             cursor = header.end;
         }
 
@@ -134,12 +137,24 @@ fn read_box_header<R: Read + Seek>(source: &mut R, at: u64) -> Result<BoxHeader>
         bail!("malformed box with size {size} at offset {at}");
     }
 
+    let end = at.checked_add(size).context("box size overflows")?;
+
     Ok(BoxHeader {
         kind,
         content_start,
-        content_end: at + size,
-        end: at + size,
+        content_end: end,
+        end,
     })
+}
+
+fn check_table(header: &BoxHeader, skip: u64, count: usize, width: usize) -> Result<()> {
+    let room = header
+        .content_end
+        .saturating_sub(header.content_start + skip);
+    if count as u64 * width as u64 > room {
+        bail!("table larger than its box");
+    }
+    Ok(())
 }
 
 fn find_box<R: Read + Seek>(
@@ -535,6 +550,7 @@ fn read_stsz<R: Read + Seek>(source: &mut R, stbl: &BoxHeader) -> Result<Vec<u32
         return Ok(vec![uniform; count]);
     }
 
+    check_table(&stsz, 12, count, 4)?;
     let mut raw = vec![0u8; count * 4];
     source.read_exact(&mut raw)?;
     Ok(raw
@@ -550,6 +566,7 @@ fn read_chunk_offsets<R: Read + Seek>(source: &mut R, stbl: &BoxHeader) -> Resul
         source.read_exact(&mut count_bytes)?;
         let count = u32::from_be_bytes(count_bytes) as usize;
 
+        check_table(&co64, 8, count, 8)?;
         let mut raw = vec![0u8; count * 8];
         source.read_exact(&mut raw)?;
         return Ok(raw
@@ -566,6 +583,7 @@ fn read_chunk_offsets<R: Read + Seek>(source: &mut R, stbl: &BoxHeader) -> Resul
     source.read_exact(&mut count_bytes)?;
     let count = u32::from_be_bytes(count_bytes) as usize;
 
+    check_table(&stco, 8, count, 4)?;
     let mut raw = vec![0u8; count * 4];
     source.read_exact(&mut raw)?;
     Ok(raw
@@ -585,6 +603,7 @@ fn read_stsc<R: Read + Seek>(source: &mut R, stbl: &BoxHeader) -> Result<Vec<(u3
     source.read_exact(&mut count_bytes)?;
     let count = u32::from_be_bytes(count_bytes) as usize;
 
+    check_table(&stsc, 8, count, 12)?;
     let mut raw = vec![0u8; count * 12];
     source.read_exact(&mut raw)?;
     Ok(raw
@@ -625,14 +644,16 @@ fn read_stts<R: Read + Seek>(
         source.read_exact(&mut count_bytes)?;
         let entries = u32::from_be_bytes(count_bytes) as usize;
 
+        check_table(&stts, 8, entries, 8)?;
         let mut raw = vec![0u8; entries * 8];
         source.read_exact(&mut raw)?;
         for entry in raw.chunks_exact(8) {
             let count = u32::from_be_bytes(entry[0..4].try_into().unwrap());
             let duration = u32::from_be_bytes(entry[4..8].try_into().unwrap());
-            for _ in 0..count {
-                durations.push(duration);
-            }
+            durations.resize(
+                (durations.len() + count as usize).min(sample_count),
+                duration,
+            );
         }
     }
 
@@ -653,6 +674,7 @@ fn read_ctts<R: Read + Seek>(
         source.read_exact(&mut count_bytes)?;
         let entries = u32::from_be_bytes(count_bytes) as usize;
 
+        check_table(&ctts, 8, entries, 8)?;
         let mut raw = vec![0u8; entries * 8];
         source.read_exact(&mut raw)?;
         for entry in raw.chunks_exact(8) {
@@ -660,9 +682,7 @@ fn read_ctts<R: Read + Seek>(
             // Version 1 stores these signed; reading them as signed is correct
             // for version 0 too, where they are never large enough to differ.
             let offset = i32::from_be_bytes(entry[4..8].try_into().unwrap());
-            for _ in 0..count {
-                offsets.push(offset);
-            }
+            offsets.resize((offsets.len() + count as usize).min(sample_count), offset);
         }
     }
 
@@ -686,6 +706,7 @@ fn read_stss<R: Read + Seek>(
     source.read_exact(&mut count_bytes)?;
     let entries = u32::from_be_bytes(count_bytes) as usize;
 
+    check_table(&stss, 8, entries, 4)?;
     let mut raw = vec![0u8; entries * 4];
     source.read_exact(&mut raw)?;
 
