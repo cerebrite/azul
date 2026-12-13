@@ -233,6 +233,9 @@ fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
             Ok(info) => (path, bytes) = (small, info.bytes),
             Err(e) => return notify("Compress failed", format!("{e:#}")),
         }
+        if bytes > POST_LIMIT {
+            return notify("Clip too large", "Trim it shorter to post");
+        }
         meta.height = meta.height.min(720);
     }
     notify("Uploading clip", "Just a second..");
