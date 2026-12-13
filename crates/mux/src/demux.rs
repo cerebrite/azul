@@ -547,6 +547,10 @@ fn read_stsz<R: Read + Seek>(source: &mut R, stbl: &BoxHeader) -> Result<Vec<u32
     // A non-zero uniform size means every sample is that size and no table
     // follows.
     if uniform != 0 {
+        let end = source.seek(SeekFrom::End(0))?;
+        if (count as u64).saturating_mul(uniform as u64) > end {
+            bail!("stsz claims more sample data than the file holds");
+        }
         return Ok(vec![uniform; count]);
     }
 
