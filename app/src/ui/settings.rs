@@ -436,7 +436,7 @@ fn restarts(key: &str) -> bool {
         || (!key.starts_with("hotkey.") && !key.starts_with("general.") && key != "output.toast")
 }
 
-fn download(window: &AppWindow) {
+pub(super) fn download(window: &AppWindow) {
     window.global::<SettingsState>().set_voice_progress("0%".into());
     let weak = window.as_weak();
     std::thread::spawn(move || {

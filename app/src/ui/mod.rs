@@ -284,6 +284,9 @@ impl State {
         if let Some((title, message)) = startup_error {
             self.toast(title, message);
         }
+        if self.config.general.voice_clip && !azul_core::voice::installed() {
+            settings::download(&self.window.unwrap());
+        }
     }
 }
 
