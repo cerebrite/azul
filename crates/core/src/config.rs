@@ -107,6 +107,8 @@ pub struct GeneralConfig {
     pub launch_on_startup: bool,
     pub start_minimized: bool,
     pub discord_rpc: bool,
+    pub voice_clip: bool,
+    pub wake_word: String,
 }
 
 impl Default for GeneralConfig {
@@ -115,6 +117,8 @@ impl Default for GeneralConfig {
             launch_on_startup: false,
             start_minimized: true,
             discord_rpc: true,
+            voice_clip: false,
+            wake_word: "azul".into(),
         }
     }
 }
