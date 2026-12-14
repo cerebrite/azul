@@ -472,6 +472,7 @@ struct Pipeline {
     /// A save waiting for footage from after the hotkey was pressed: the
     /// moment it was pressed, and the moment the clip should end.
     pending_save: Option<(i64, i64)>,
+    last_saved: Option<Instant>,
     encoder_config: EncoderConfig,
     last_surface: Option<usize>,
     frame_index: i64,
@@ -696,7 +697,9 @@ impl Pipeline {
 
         // A second press while one is pending is not a second clip; it extends
         // nothing and starting another would just duplicate the first.
-        if self.pending_save.is_some() {
+        if self.pending_save.is_some()
+            || self.last_saved.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+        {
             return None;
         }
 
@@ -720,6 +723,7 @@ impl Pipeline {
             return Ok(None);
         }
         self.pending_save = None;
+        self.last_saved = Some(Instant::now());
 
         self.write_clip(config, pressed, deadline).map(Some)
     }
@@ -851,6 +855,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
         recording: None,
         recording_pending_keyframe: false,
         pending_save: None,
+        last_saved: None,
         encoder_config,
         last_surface: None,
         frame_index: 0,
