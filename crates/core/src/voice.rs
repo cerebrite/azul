@@ -1,4 +1,6 @@
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
@@ -6,18 +8,65 @@ use std::time::Duration;
 
 use azul_audio::{AudioCapture, AudioSource};
 use crossbeam_channel::Sender;
+use parking_lot::Mutex;
+use windows::core::{PCSTR, PCWSTR};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW, SetDllDirectoryW};
 
 use crate::config::Config;
 use crate::pipeline::Command;
 
-unsafe extern "C" {
-    fn vosk_set_log_level(level: c_int);
-    fn vosk_model_new(path: *const c_char) -> *mut c_void;
-    fn vosk_model_find_word(model: *mut c_void, word: *const c_char) -> c_int;
-    fn vosk_recognizer_new_grm(model: *mut c_void, rate: f32, grammar: *const c_char) -> *mut c_void;
-    fn vosk_recognizer_accept_waveform(rec: *mut c_void, data: *const c_char, len: c_int) -> c_int;
-    fn vosk_recognizer_result(rec: *mut c_void) -> *const c_char;
-    fn vosk_recognizer_free(rec: *mut c_void);
+struct Api {
+    set_log_level: unsafe extern "C" fn(c_int),
+    model_new: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    model_find_word: unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int,
+    recognizer_new_grm: unsafe extern "C" fn(*mut c_void, f32, *const c_char) -> *mut c_void,
+    recognizer_accept_waveform: unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_int,
+    recognizer_result: unsafe extern "C" fn(*mut c_void) -> *const c_char,
+    recognizer_free: unsafe extern "C" fn(*mut c_void),
+}
+
+macro_rules! symbol {
+    ($lib:expr, $name:literal) => {
+        std::mem::transmute(GetProcAddress($lib, PCSTR(concat!($name, "\0").as_ptr()))?)
+    };
+}
+
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+pub const MODEL_NAME: &str = "vosk-model-small-en-us-0.15";
+
+pub fn dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("azul").join("vosk")
+}
+
+pub fn installed() -> bool {
+    dir().join("libvosk.dll").exists() && dir().join(MODEL_NAME).exists()
+}
+
+fn api() -> Option<&'static Api> {
+    static API: OnceLock<Api> = OnceLock::new();
+    if API.get().is_none() {
+        let folder = dir();
+        let search = wide(&folder);
+        let dll = wide(&folder.join("libvosk.dll"));
+        let loaded = unsafe {
+            SetDllDirectoryW(PCWSTR(search.as_ptr())).ok()?;
+            let lib = LoadLibraryW(PCWSTR(dll.as_ptr())).ok()?;
+            Api {
+                set_log_level: symbol!(lib, "vosk_set_log_level"),
+                model_new: symbol!(lib, "vosk_model_new"),
+                model_find_word: symbol!(lib, "vosk_model_find_word"),
+                recognizer_new_grm: symbol!(lib, "vosk_recognizer_new_grm"),
+                recognizer_accept_waveform: symbol!(lib, "vosk_recognizer_accept_waveform"),
+                recognizer_result: symbol!(lib, "vosk_recognizer_result"),
+                recognizer_free: symbol!(lib, "vosk_recognizer_free"),
+            }
+        };
+        let _ = API.set(loaded);
+    }
+    API.get()
 }
 
 const DECOYS: [&str; 10] = [
@@ -39,28 +88,28 @@ unsafe impl Send for Model {}
 unsafe impl Sync for Model {}
 
 pub fn model() -> Option<Arc<Model>> {
-    static MODEL: OnceLock<Option<Arc<Model>>> = OnceLock::new();
-    MODEL
-        .get_or_init(|| {
-            let dir = std::env::current_exe().ok()?.parent()?.join("vosk-model-small-en-us-0.15");
-            let path = CString::new(dir.to_str()?).ok()?;
-            unsafe {
-                vosk_set_log_level(-1);
-                let raw = vosk_model_new(path.as_ptr());
-                (!raw.is_null()).then(|| Arc::new(Model(raw)))
-            }
-        })
-        .clone()
+    static MODEL: Mutex<Option<Arc<Model>>> = Mutex::new(None);
+    let mut slot = MODEL.lock();
+    if slot.is_none() {
+        let api = api()?;
+        let path = CString::new(dir().join(MODEL_NAME).to_str()?).ok()?;
+        unsafe {
+            (api.set_log_level)(-1);
+            let raw = (api.model_new)(path.as_ptr());
+            *slot = (!raw.is_null()).then(|| Arc::new(Model(raw)));
+        }
+    }
+    slot.clone()
 }
 
 pub fn knows(text: &str) -> bool {
-    let Some(model) = model() else {
+    let (Some(api), Some(model)) = (api(), model()) else {
         return false;
     };
     let mut words = text.split_whitespace().peekable();
     words.peek().is_some()
         && words.all(|word| {
-            CString::new(word).is_ok_and(|word| unsafe { vosk_model_find_word(model.0, word.as_ptr()) } != -1)
+            CString::new(word).is_ok_and(|word| unsafe { (api.model_find_word)(model.0, word.as_ptr()) } != -1)
         })
 }
 
@@ -101,8 +150,8 @@ impl Drop for Listener {
 }
 
 fn listen(wake: String, device: String, commands: Sender<Command>, running: Arc<AtomicBool>) {
-    let Some(model) = model() else {
-        log::error!("voice clip: the Vosk model is missing");
+    let (Some(api), Some(model)) = (api(), model()) else {
+        log::error!("voice clip: Vosk is not installed");
         return;
     };
     let capture = match AudioCapture::start(AudioSource::Microphone { device }) {
@@ -117,7 +166,7 @@ fn listen(wake: String, device: String, commands: Sender<Command>, running: Arc<
         .collect();
     let grammar = CString::new(format!("[{}]", phrases.join(","))).unwrap();
     let recognizer =
-        unsafe { vosk_recognizer_new_grm(model.0, capture.sample_rate as f32, grammar.as_ptr()) };
+        unsafe { (api.recognizer_new_grm)(model.0, capture.sample_rate as f32, grammar.as_ptr()) };
     let padded = format!(" {trigger} ");
     while running.load(Ordering::Acquire) {
         let Ok(chunk) = capture.chunks.recv_timeout(Duration::from_millis(200)) else {
@@ -129,15 +178,15 @@ fn listen(wake: String, device: String, commands: Sender<Command>, running: Arc<
             .map(|pair| ((pair[0] as i32 + pair[1] as i32) / 2) as i16)
             .collect();
         let utterance_ended = unsafe {
-            vosk_recognizer_accept_waveform(recognizer, mono.as_ptr() as *const c_char, (mono.len() * 2) as c_int)
+            (api.recognizer_accept_waveform)(recognizer, mono.as_ptr() as *const c_char, (mono.len() * 2) as c_int)
         } != 0;
         if utterance_ended {
-            let json = unsafe { CStr::from_ptr(vosk_recognizer_result(recognizer)) }.to_string_lossy();
+            let json = unsafe { CStr::from_ptr((api.recognizer_result)(recognizer)) }.to_string_lossy();
             let text = json.split("\"text\" : \"").nth(1).and_then(|rest| rest.split('"').next()).unwrap_or("");
             if format!(" {text} ").contains(&padded) {
                 let _ = commands.send(Command::SaveClip);
             }
         }
     }
-    unsafe { vosk_recognizer_free(recognizer) };
+    unsafe { (api.recognizer_free)(recognizer) };
 }
