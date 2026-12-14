@@ -7,7 +7,7 @@ use azul_audio::{microphones, AudioSource};
 use azul_core::{voice, Config};
 use azul_nvenc::{Codec, Preset, RateControl};
 
-use super::{keybind, startup, AppWindow, SettingsCard, SettingsRow, SettingsState, State, ToastState};
+use super::{keybind, startup, vosk, with_state, AppWindow, SettingsCard, SettingsRow, SettingsState, State, ToastState};
 
 const HEIGHTS: [u32; 5] = [0, 2160, 1440, 1080, 720];
 const HEIGHT_LABELS: [&str; 5] = ["Source", "2160p", "1440p", "1080p", "720p"];
@@ -243,7 +243,7 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
             }
             rows.push(toggle("Discord RPC", "general.discord", general.discord_rpc));
             rows.push(toggle("Clip with Voice", "general.voice", general.voice_clip));
-            if general.voice_clip {
+            if general.voice_clip && voice::installed() {
                 rows.push(SettingsRow {
                     text: general.wake_word.clone().into(),
                     ..row(6, "Wake word", "general.wake")
@@ -436,6 +436,34 @@ fn restarts(key: &str) -> bool {
         || (!key.starts_with("hotkey.") && !key.starts_with("general.") && key != "output.toast")
 }
 
+fn download(window: &AppWindow) {
+    window.global::<SettingsState>().set_voice_progress("0%".into());
+    let weak = window.as_weak();
+    std::thread::spawn(move || {
+        let result = vosk::download(vosk::URL, |percent| {
+            let _ = weak.upgrade_in_event_loop(move |window| {
+                window.global::<SettingsState>().set_voice_progress(format!("{percent}%").into());
+            });
+        });
+        let _ = slint::invoke_from_event_loop(move || with_state(|state| downloaded(state, result)));
+    });
+}
+
+fn downloaded(state: &mut State, result: anyhow::Result<()>) {
+    let window = state.window.unwrap();
+    let settings = window.global::<SettingsState>();
+    settings.set_voice_progress(SharedString::new());
+    match result {
+        Ok(()) => state.pending = true,
+        Err(e) => {
+            state.config.general.voice_clip = false;
+            persist(state);
+            state.toast("Voice download failed", e.to_string());
+        }
+    }
+    show(&window, &state.config, settings.get_section());
+}
+
 fn persist(state: &State) {
     if let Err(e) = state.config.save(&state.config_path) {
         state.toast("Settings not saved", format!("{e:#}"));
@@ -487,6 +515,13 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
                 state.pending = true;
             }
             let window = weak.unwrap();
+            if key == "general.voice"
+                && on
+                && !voice::installed()
+                && window.global::<SettingsState>().get_voice_progress().is_empty()
+            {
+                download(&window);
+            }
             let section = window.global::<SettingsState>().get_section();
             show(&window, &state.config, section);
         }

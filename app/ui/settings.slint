@@ -18,6 +18,7 @@ export struct SettingsCard {
 export global SettingsState {
     in-out property <int> section;
     in property <[SettingsCard]> cards;
+    in property <string> voice-progress;
     out property <[string]> names: ["General", "Capture", "Video", "Audio", "Replay", "Output", "Hotkeys"];
     callback select-section(int);
     callback choose(string, int);
@@ -341,6 +342,17 @@ component RowView inherits Rectangle {
         check(text) => {
             return SettingsState.wake(text);
         }
+    }
+    if root.data.kind == 2 && root.data.key == "general.voice" && root.data.flag && SettingsState.voice-progress != "": Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width - 34px - 12px;
+        height: parent.height;
+        text: SettingsState.voice-progress;
+        font-size: 14px;
+        color: Palette.i900;
+        horizontal-alignment: right;
+        vertical-alignment: center;
     }
     if root.data.kind == 2: Toggle {
         x: parent.width - self.width;
