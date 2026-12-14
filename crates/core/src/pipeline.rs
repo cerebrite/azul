@@ -21,6 +21,7 @@ use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
 use crate::config::{AudioTrackConfig, CaptureMode, Config, Game, SUPPORTED_GAMES};
 use crate::recording::{AudioTrackInfo, Recording};
 use crate::ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
+use crate::voice::Listener;
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -83,6 +84,7 @@ pub struct Recorder {
     commands: Sender<Command>,
     pub events: Receiver<Event>,
     handle: Option<JoinHandle<()>>,
+    voice: Option<Listener>,
 }
 
 impl Recorder {
@@ -91,6 +93,10 @@ impl Recorder {
         let (commands, command_rx) = unbounded();
         let (events, event_rx) = unbounded();
         let (ready, ready_rx) = bounded(1);
+        let voice = config
+            .general
+            .voice_clip
+            .then(|| Listener::start(&config, commands.clone()));
 
         let handle = thread::Builder::new()
             .name("azul-capture".into())
@@ -112,6 +118,7 @@ impl Recorder {
             commands,
             events: event_rx,
             handle: Some(handle),
+            voice,
         })
     }
 
@@ -128,6 +135,7 @@ impl Recorder {
     }
 
     pub fn stop(&mut self) {
+        self.voice = None;
         let _ = self.commands.send(Command::Stop);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
