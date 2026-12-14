@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Azul" Manufacturer="Azul" Version="1.5.1" UpgradeCode="7C4C9A2E-9C1B-4F5D-9C2A-3E5B2F1D8A44" Scope="perUser" Compressed="yes">
+  <Package Name="Azul" Manufacturer="Azul" Version="1.6.0" UpgradeCode="7C4C9A2E-9C1B-4F5D-9C2A-3E5B2F1D8A44" Scope="perUser" Compressed="yes">
     <MajorUpgrade DowngradeErrorMessage="A newer version of azul is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="AppIcon" SourceFile="..\assets\appicon.ico" />
@@ -9,7 +9,9 @@
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsFolder" Name="Programs">
-        <Directory Id="INSTALLFOLDER" Name="azul" />
+        <Directory Id="INSTALLFOLDER" Name="azul">
+          <Directory Id="MODELFOLDER" Name="vosk-model-small-en-us-0.15" />
+        </Directory>
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
@@ -20,6 +22,8 @@
         <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="azul" Type="string" Value="&quot;[INSTALLFOLDER]azul.exe&quot;" />
         <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
       </Component>
+      <Files Directory="INSTALLFOLDER" Include="..\target\release\*.dll" />
+      <Files Directory="MODELFOLDER" Include="..\target\release\vosk-model-small-en-us-0.15\**" />
       <Component Id="StartShortcut" Directory="ProgramMenuFolder" Guid="*">
         <Shortcut Id="StartShortcut" Name="Azul" Target="[INSTALLFOLDER]azul.exe" WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\azul" Name="shortcut" Type="integer" Value="1" KeyPath="yes" />
