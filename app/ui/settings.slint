@@ -23,6 +23,7 @@ export global SettingsState {
     callback choose(string, int);
     callback toggle(string, bool);
     callback commit(string, string) -> string;
+    callback wake(string) -> string;
     callback hotkey(string, string, bool, bool, bool, bool) -> string;
 }
 
@@ -144,6 +145,96 @@ component Field inherits Rectangle {
     }
 }
 
+component WakeField inherits Rectangle {
+    in-out property <string> text;
+    in-out property <string> saved;
+    in-out property <int> mode;
+    in-out property <bool> good;
+    in-out property <float> flash: 0;
+    in-out property <duration> started;
+    callback check(string) -> string;
+    width: 200px;
+    height: 36px;
+    states [
+        rejected when root.mode == 1: {
+            flash: 1;
+        }
+        accepted when root.mode == 2: {
+            flash: 1;
+            out {
+                animate flash {
+                    duration: 600ms;
+                }
+            }
+        }
+    ]
+    init => {
+        root.saved = root.text;
+    }
+    function submit() {
+        if (root.mode != 0 || root.text == root.saved) {
+            return;
+        }
+        let word = root.check(root.text);
+        root.started = animation-tick();
+        if (word == "") {
+            root.good = false;
+            root.mode = 1;
+        } else {
+            root.text = word;
+            root.saved = root.text;
+            root.good = true;
+            root.mode = 2;
+        }
+    }
+    Timer {
+        interval: root.mode == 1 ? 300ms : 150ms;
+        running: root.mode != 0;
+        triggered => {
+            if (root.mode == 1) {
+                root.text = root.saved;
+            }
+            root.mode = 0;
+        }
+    }
+    Rectangle {
+        x: root.mode == 1 ? sin((animation-tick() - root.started) / 100ms * 1turn) * 4px : 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: 10px;
+        background: Palette.i50;
+        border-width: 1px;
+        border-color: (root.good ? #4AD680 : #DB2626).with-alpha(root.flash);
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => {
+                input.focus();
+            }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            input := TextInput {
+                text <=> root.text;
+                font-size: 14px;
+                color: Palette.i900;
+                selection-background-color: Palette.i200;
+                selection-foreground-color: Palette.i900;
+                single-line: true;
+                vertical-alignment: center;
+                accepted => {
+                    root.submit();
+                }
+                changed has-focus => {
+                    if (!self.has-focus) {
+                        root.submit();
+                    }
+                }
+            }
+        }
+    }
+}
+
 component HotkeyField inherits Rectangle {
     in-out property <string> text;
     in-out property <bool> recording;
@@ -241,6 +332,14 @@ component RowView inherits Rectangle {
         unit: root.data.unit;
         commit(text) => {
             return SettingsState.commit(root.data.key, text);
+        }
+    }
+    if root.data.kind == 6: WakeField {
+        x: parent.width - self.width;
+        y: 8px;
+        text: root.data.text;
+        check(text) => {
+            return SettingsState.wake(text);
         }
     }
     if root.data.kind == 2: Toggle {

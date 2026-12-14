@@ -4,7 +4,7 @@ use std::rc::Rc;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use azul_core::config::{CaptureMode, HotkeyBinding, ToastCorner};
 use azul_audio::{microphones, AudioSource};
-use azul_core::Config;
+use azul_core::{voice, Config};
 use azul_nvenc::{Codec, Preset, RateControl};
 
 use super::{keybind, startup, AppWindow, SettingsCard, SettingsRow, SettingsState, State, ToastState};
@@ -203,6 +203,7 @@ fn set_flag(config: &mut Config, key: &str, on: bool) {
         "general.startup" => config.general.launch_on_startup = on,
         "general.minimized" => config.general.start_minimized = on,
         "general.discord" => config.general.discord_rpc = on,
+        "general.voice" => config.general.voice_clip = on,
         _ => {}
     }
 }
@@ -241,6 +242,13 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                 rows.push(toggle("Start minimized", "general.minimized", general.start_minimized));
             }
             rows.push(toggle("Discord RPC", "general.discord", general.discord_rpc));
+            rows.push(toggle("Clip with Voice", "general.voice", general.voice_clip));
+            if general.voice_clip {
+                rows.push(SettingsRow {
+                    text: general.wake_word.clone().into(),
+                    ..row(6, "Wake word", "general.wake")
+                });
+            }
             vec![rows]
         }
         1 => {
@@ -424,7 +432,8 @@ fn show(window: &AppWindow, config: &Config, section: i32) {
 }
 
 fn restarts(key: &str) -> bool {
-    !key.starts_with("hotkey.") && !key.starts_with("general.") && key != "output.toast"
+    key == "general.voice"
+        || (!key.starts_with("hotkey.") && !key.starts_with("general.") && key != "output.toast")
 }
 
 fn persist(state: &State) {
@@ -492,6 +501,20 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
                 state.pending = true;
             }
             text_value(&state.config, &key).into()
+        }
+    });
+    settings.on_wake({
+        let state = state.clone();
+        move |text| {
+            let word = text.trim().to_lowercase();
+            if !voice::knows(&word) {
+                return SharedString::new();
+            }
+            let mut state = state.borrow_mut();
+            state.config.general.wake_word = word.clone();
+            persist(&state);
+            state.pending = true;
+            word.into()
         }
     });
     settings.on_hotkey(move |key, text, ctrl, alt, shift, win| {
