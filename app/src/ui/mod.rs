@@ -10,6 +10,7 @@ mod settings;
 mod startup;
 mod toast;
 mod tray;
+mod vosk;
 mod window;
 
 slint::include_modules!();

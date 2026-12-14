@@ -30,6 +30,7 @@ tray-icon = "0.19"
 discord-rich-presence = "1.1.0"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 clipboard-win = "5"
+sha2 = "0.10"
 
 [build-dependencies]
 slint-build = "=1.18.1"
