@@ -569,6 +569,24 @@ pub fn bind(window: &AppWindow, state: Rc<RefCell<State>>) {
             text_value(&state.config, &key).into()
         }
     });
+    settings.on_browse({
+        let state = state.clone();
+        move |key| {
+            let current = text_value(&state.borrow().config, &key);
+            let picked = rfd::FileDialog::new()
+                .set_directory(&current)
+                .pick_folder();
+            let mut state = state.borrow_mut();
+            if let Some(path) = picked {
+                set_text(&mut state.config, &key, &path.display().to_string());
+                persist(&state);
+                if restarts(&key) {
+                    state.pending = true;
+                }
+            }
+            text_value(&state.config, &key).into()
+        }
+    });
     settings.on_wake({
         let state = state.clone();
         move |text| {

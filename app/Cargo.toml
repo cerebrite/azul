@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "azul"
 version.workspace = true
 edition.workspace = true
@@ -31,6 +31,7 @@ discord-rich-presence = "1.1.0"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 clipboard-win = "5"
 sha2 = "0.10"
+rfd = { version = "0.18.0", default-features = false }
 
 [build-dependencies]
 slint-build = "=1.18.1"
