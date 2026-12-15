@@ -217,7 +217,10 @@ fn game_window(priority: CapturePriority) -> Option<targets::WindowInfo> {
 }
 
 fn is_studio(window: &targets::WindowInfo) -> Option<bool> {
-    if window.process.eq_ignore_ascii_case("javaw.exe") && !window.title.contains("Minecraft") {
+    if window.process.eq_ignore_ascii_case("javaw.exe")
+        && !window.title.contains("Minecraft")
+        && !matches!(window.class.as_str(), "GLFW30" | "LWJGL")
+    {
         return None;
     }
     SUPPORTED_GAMES

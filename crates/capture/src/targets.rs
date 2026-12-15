@@ -17,7 +17,7 @@ use windows::Win32::Graphics::Gdi::{
 /// `MONITORINFOF_PRIMARY` from WinUser.h; the `windows` crate does not surface it.
 const MONITORINFOF_PRIMARY: u32 = 1;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
+    EnumWindows, GetClassNameW, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
 };
 
@@ -46,6 +46,7 @@ pub struct WindowInfo {
     pub handle: HWND,
     pub title: String,
     pub process: String,
+    pub class: String,
 }
 
 impl WindowInfo {
@@ -162,10 +163,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, data: LPARAM) -> BOOL {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let mut class = [0u16; 256];
+        let class_len = GetClassNameW(hwnd, &mut class).max(0) as usize;
         out.push(WindowInfo {
             handle: hwnd,
             title: String::from_utf16_lossy(&buf[..written as usize]),
             process: process_name(pid),
+            class: String::from_utf16_lossy(&class[..class_len]),
         });
     }
 
