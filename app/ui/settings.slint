@@ -12,6 +12,7 @@ export struct SettingsRow {
 }
 
 export struct SettingsCard {
+    title: string,
     rows: [SettingsRow],
 }
 
@@ -19,7 +20,7 @@ export global SettingsState {
     in-out property <int> section;
     in property <[SettingsCard]> cards;
     in property <string> voice-progress;
-    out property <[string]> names: ["General", "Capture", "Video", "Audio", "Replay", "Output", "Hotkeys"];
+    out property <[string]> names: ["General", "Capture", "Video", "Hotkeys"];
     callback select-section(int);
     callback choose(string, int);
     callback toggle(string, bool);
@@ -437,8 +438,17 @@ export component SettingsPage inherits Rectangle {
                 font-weight: 600;
                 color: Palette.i900;
             }
-            for card in SettingsState.cards: CardView {
-                rows: card.rows;
+            for card in SettingsState.cards: VerticalLayout {
+                spacing: 16px;
+                if card.title != "": Text {
+                    text: card.title;
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Palette.i900;
+                }
+                CardView {
+                    rows: card.rows;
+                }
             }
         }
     }

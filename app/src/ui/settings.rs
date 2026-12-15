@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use azul_core::config::{CaptureMode, HotkeyBinding, ToastCorner};
+use azul_core::config::{CaptureMode, CapturePriority, HotkeyBinding, ToastCorner};
 use azul_audio::{microphones, AudioSource};
 use azul_core::{voice, Config};
 use azul_nvenc::{Codec, Preset, RateControl};
@@ -143,6 +143,9 @@ fn set_choice(config: &mut Config, key: &str, i: usize) {
         "capture.mode" => {
             config.capture.mode = [CaptureMode::Screen, CaptureMode::Game][i];
         }
+        "capture.priority" => {
+            config.capture.priority = [CapturePriority::Game, CapturePriority::Studio][i];
+        }
         "capture.monitor" => {
             config.capture.monitor = if i == 0 {
                 String::new()
@@ -200,6 +203,8 @@ fn set_flag(config: &mut Config, key: &str, on: bool) {
         "video.aq" => config.video.adaptive_quantization = on,
         "video.chroma" => config.video.full_chroma = on,
         "audio.enabled" => config.audio.enabled = on,
+        "audio.microphone" => config.audio.microphone = on,
+        "audio.discord" => config.audio.discord = on,
         "general.startup" => config.general.launch_on_startup = on,
         "general.minimized" => config.general.start_minimized = on,
         "general.discord" => config.general.discord_rpc = on,
@@ -222,6 +227,53 @@ fn rate_index(config: &Config) -> usize {
         RateControl::Vbr { .. } => 1,
         RateControl::Cbr { .. } => 2,
     }
+}
+
+fn audio_rows(config: &Config) -> Vec<SettingsRow> {
+    let audio = &config.audio;
+    let mut rows = vec![
+        toggle("Audio", "audio.enabled", audio.enabled),
+        toggle("Capture microphone", "audio.microphone", audio.microphone),
+    ];
+    if audio.microphone {
+        for (i, track) in audio.tracks.iter().enumerate() {
+            if let AudioSource::Microphone { device } = &track.source {
+                let found = microphones();
+                let mut options = vec!["Default".to_string()];
+                options.extend(found.iter().map(|(_, name)| name.clone()));
+                let index = if device.is_empty() {
+                    Some(0)
+                } else {
+                    found.iter().position(|(id, _)| id == device).map(|i| i + 1)
+                };
+                rows.push(SettingsRow {
+                    kind: 5,
+                    ..pick(
+                        "Microphone",
+                        &format!("audio.device.{i}"),
+                        &options,
+                        index,
+                        "Unplugged".to_string(),
+                    )
+                });
+            }
+        }
+    }
+    if config.capture.mode == CaptureMode::Game {
+        rows.push(toggle("Capture Discord audio", "audio.discord", audio.discord));
+    }
+    for (i, track) in audio.tracks.iter().enumerate() {
+        if audio.microphone || !matches!(track.source, AudioSource::Microphone { .. }) {
+            rows.push(pick(
+                &format!("{} quality", track.name),
+                &format!("audio.bitrate.{i}"),
+                &AUDIO_KBPS.map(|k| format!("{k} kbps")),
+                AUDIO_KBPS.iter().position(|k| k * 1000 == track.bitrate),
+                format!("{} kbps", track.bitrate / 1000),
+            ));
+        }
+    }
+    rows
 }
 
 fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
@@ -259,6 +311,15 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                 Some((config.capture.mode == CaptureMode::Game) as usize),
                 String::new(),
             )];
+            if config.capture.mode == CaptureMode::Game {
+                rows.push(pick(
+                    "Priority",
+                    "capture.priority",
+                    &["Game", "Studio"],
+                    Some((config.capture.priority == CapturePriority::Studio) as usize),
+                    String::new(),
+                ));
+            }
             if config.capture.mode == CaptureMode::Screen {
                 let found = monitors();
                 let mut options = vec!["Primary display".to_string()];
@@ -292,7 +353,34 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                 "capture.border",
                 config.capture.show_border,
             ));
-            vec![rows]
+            vec![
+                rows,
+                audio_rows(config),
+                vec![
+                    input("Clip length", "buffer.clip", text_value(config, "buffer.clip"), "s", false),
+                    input(
+                        "After press",
+                        "buffer.after",
+                        text_value(config, "buffer.after"),
+                        "s",
+                        false,
+                    ),
+                    input(
+                        "Memory ceiling",
+                        "buffer.memory",
+                        text_value(config, "buffer.memory"),
+                        "MB",
+                        false,
+                    ),
+                ],
+                vec![input(
+                    "Folder",
+                    "output.directory",
+                    text_value(config, "output.directory"),
+                    "",
+                    true,
+                )],
+            ]
         }
         2 => {
             let video = &config.video;
@@ -352,65 +440,6 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                 ],
             ]
         }
-        3 => {
-            let mut rows = vec![toggle("Audio", "audio.enabled", config.audio.enabled)];
-            for (i, track) in config.audio.tracks.iter().enumerate() {
-                if let AudioSource::Microphone { device } = &track.source {
-                    let found = microphones();
-                    let mut options = vec!["Default".to_string()];
-                    options.extend(found.iter().map(|(_, name)| name.clone()));
-                    let index = if device.is_empty() {
-                        Some(0)
-                    } else {
-                        found.iter().position(|(id, _)| id == device).map(|i| i + 1)
-                    };
-                    rows.push(SettingsRow {
-                        kind: 5,
-                        ..pick(
-                            "Microphone",
-                            &format!("audio.device.{i}"),
-                            &options,
-                            index,
-                            "Unplugged".to_string(),
-                        )
-                    });
-                }
-                rows.push(pick(
-                    &format!("{} quality", track.name),
-                    &format!("audio.bitrate.{i}"),
-                    &AUDIO_KBPS.map(|k| format!("{k} kbps")),
-                    AUDIO_KBPS.iter().position(|k| k * 1000 == track.bitrate),
-                    format!("{} kbps", track.bitrate / 1000),
-                ));
-            }
-            vec![rows]
-        }
-        4 => vec![vec![
-            input("Clip length", "buffer.clip", text_value(config, "buffer.clip"), "s", false),
-            input(
-                "After press",
-                "buffer.after",
-                text_value(config, "buffer.after"),
-                "s",
-                false,
-            ),
-            input(
-                "Memory ceiling",
-                "buffer.memory",
-                text_value(config, "buffer.memory"),
-                "MB",
-                false,
-            ),
-        ]],
-        5 => vec![vec![
-            input(
-                "Folder",
-                "output.directory",
-                text_value(config, "output.directory"),
-                "",
-                true,
-            ),
-        ]],
         _ => vec![vec![
             hotkey("Save clip", "hotkey.save", &config.hotkeys.save_clip),
             hotkey("Record", "hotkey.record", &config.hotkeys.toggle_recording),
@@ -424,7 +453,9 @@ fn show(window: &AppWindow, config: &Config, section: i32) {
     state.set_section(section);
     let cards = cards(config, section)
         .into_iter()
-        .map(|rows| SettingsCard {
+        .enumerate()
+        .map(|(i, rows)| SettingsCard {
+            title: if section == 1 { ["", "Audio", "Replay", "Output"][i] } else { "" }.into(),
             rows: ModelRc::new(VecModel::from(rows)),
         })
         .collect::<Vec<_>>();
