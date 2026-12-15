@@ -18,7 +18,7 @@ use azul_capture::{
 use azul_nvenc::{Encoder, EncoderConfig};
 
 use crate::clip::{self, AudioTrackData, ClipInfo, VideoInfo};
-use crate::config::{AudioTrackConfig, CaptureMode, Config, Game, SUPPORTED_GAMES};
+use crate::config::{AudioTrackConfig, CaptureMode, CapturePriority, Config, Game, SUPPORTED_GAMES};
 use crate::recording::{AudioTrackInfo, Recording};
 use crate::ring::{AudioPacket, AudioRing, PacketRing, StoredPacket};
 use crate::voice::Listener;
@@ -171,7 +171,7 @@ fn drive(
     loop {
         if pipeline.is_none() && config.capture.mode == CaptureMode::Game {
             let _ = events.send(Event::WaitingForGame);
-            while game_window().is_none() {
+            while game_window(config.capture.priority).is_none() {
                 match commands.recv_timeout(Duration::from_secs(2)) {
                     Ok(Command::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
                     _ => {}
@@ -207,12 +207,20 @@ fn drive(
     }
 }
 
-fn game_window() -> Option<targets::WindowInfo> {
-    targets::windows().into_iter().find(|w| {
-        SUPPORTED_GAMES
-            .iter()
-            .any(|game| w.process.eq_ignore_ascii_case(game.process))
-    })
+fn game_window(priority: CapturePriority) -> Option<targets::WindowInfo> {
+    let mut found: Vec<_> = targets::windows()
+        .into_iter()
+        .filter(|w| is_studio(&w.process).is_some())
+        .collect();
+    found.sort_by_key(|w| is_studio(&w.process) != Some(priority == CapturePriority::Studio));
+    found.into_iter().next()
+}
+
+fn is_studio(process: &str) -> Option<bool> {
+    SUPPORTED_GAMES
+        .iter()
+        .find(|game| process.eq_ignore_ascii_case(game.process))
+        .map(|game| game.studio)
 }
 
 fn run(
@@ -328,6 +336,20 @@ fn run(
                 stopped = false;
                 break;
             }
+            if let (CaptureMode::Game, CaptureTarget::Window(handle)) = (config.capture.mode, pipeline.target) {
+                let wanted = config.capture.priority == CapturePriority::Studio;
+                let windows = targets::windows();
+                let current = windows
+                    .iter()
+                    .find(|w| w.handle == handle)
+                    .and_then(|w| is_studio(&w.process));
+                if current.is_some_and(|c| c != wanted)
+                    && windows.iter().any(|w| is_studio(&w.process) == Some(wanted))
+                {
+                    stopped = false;
+                    break;
+                }
+            }
         }
 
         // If encoding overran the frame interval, skip the sleep and let the
@@ -397,33 +419,50 @@ fn start_audio(config: &Config, game: Option<String>) -> (Vec<AudioChannel>, Vec
     }
 
     let tracks: Vec<AudioTrackConfig> = match game {
-        Some(executable) => std::iter::once(AudioTrackConfig {
-            name: "Game".into(),
-            bitrate: config
+        Some(executable) => {
+            let bitrate = config
                 .audio
                 .tracks
                 .iter()
                 .find(|t| !matches!(t.source, AudioSource::Microphone { .. }))
-                .map_or(128_000, |t| t.bitrate),
-            source: AudioSource::Process {
-                executable,
-                exclude: false,
-            },
-        })
-        .chain(
-            config
-                .audio
-                .tracks
-                .iter()
-                .filter(|t| match t.source {
-                    AudioSource::Microphone { .. } => true,
-                    AudioSource::Process { exclude, .. } => !exclude && config.audio.game_music,
-                    AudioSource::SystemLoopback => false,
-                })
-                .cloned(),
-        )
-        .collect(),
-        None => config.audio.tracks.clone(),
+                .map_or(128_000, |t| t.bitrate);
+            std::iter::once(AudioTrackConfig {
+                name: "Game".into(),
+                bitrate,
+                source: AudioSource::Process {
+                    executable,
+                    exclude: false,
+                },
+            })
+            .chain(config.audio.discord.then(|| AudioTrackConfig {
+                name: "Discord".into(),
+                bitrate,
+                source: AudioSource::Process {
+                    executable: "Discord.exe".into(),
+                    exclude: false,
+                },
+            }))
+            .chain(
+                config
+                    .audio
+                    .tracks
+                    .iter()
+                    .filter(|t| match t.source {
+                        AudioSource::Microphone { .. } => config.audio.microphone,
+                        AudioSource::Process { exclude, .. } => !exclude && config.audio.game_music,
+                        AudioSource::SystemLoopback => false,
+                    })
+                    .cloned(),
+            )
+            .collect()
+        }
+        None => config
+            .audio
+            .tracks
+            .iter()
+            .filter(|t| config.audio.microphone || !matches!(t.source, AudioSource::Microphone { .. }))
+            .cloned()
+            .collect(),
     };
 
     let mut channels = Vec::new();
@@ -828,7 +867,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
     let encoder = Encoder::new(&device.device, encoder_config, &textures)?;
 
     let game = (config.capture.mode == CaptureMode::Game)
-        .then(game_window)
+        .then(|| game_window(config.capture.priority))
         .flatten()
         .map(|w| w.process);
     let known = game.as_deref().and_then(|process| {
@@ -877,7 +916,7 @@ fn setup(config: &Config) -> Result<Pipeline> {
 /// otherwise a named display, then the primary display.
 fn resolve_target(config: &Config) -> Result<(CaptureTarget, u32, u32)> {
     if config.capture.mode == CaptureMode::Game {
-        let window = game_window().context("no supported game is running")?;
+        let window = game_window(config.capture.priority).context("no supported game is running")?;
         log::info!("capturing window '{}'", window.title);
         // The window's size is only known once the capture item exists, so the
         // primary display's size is used as an upper bound for setup.
