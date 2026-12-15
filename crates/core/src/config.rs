@@ -406,6 +406,12 @@ pub const SUPPORTED_GAMES: &[Game] = &[
         studio: false,
     },
     Game {
+        process: "javaw.exe",
+        name: "Minecraft Java Edition",
+        art: "minecraftjava",
+        studio: false,
+    },
+    Game {
         process: "Minecraft.Windows.exe",
         name: "Minecraft Bedrock Edition",
         art: "minecraftbedrock",

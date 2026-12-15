@@ -210,16 +210,19 @@ fn drive(
 fn game_window(priority: CapturePriority) -> Option<targets::WindowInfo> {
     let mut found: Vec<_> = targets::windows()
         .into_iter()
-        .filter(|w| is_studio(&w.process).is_some())
+        .filter(|w| is_studio(w).is_some())
         .collect();
-    found.sort_by_key(|w| is_studio(&w.process) != Some(priority == CapturePriority::Studio));
+    found.sort_by_key(|w| is_studio(w) != Some(priority == CapturePriority::Studio));
     found.into_iter().next()
 }
 
-fn is_studio(process: &str) -> Option<bool> {
+fn is_studio(window: &targets::WindowInfo) -> Option<bool> {
+    if window.process.eq_ignore_ascii_case("javaw.exe") && !window.title.contains("Minecraft") {
+        return None;
+    }
     SUPPORTED_GAMES
         .iter()
-        .find(|game| process.eq_ignore_ascii_case(game.process))
+        .find(|game| window.process.eq_ignore_ascii_case(game.process))
         .map(|game| game.studio)
 }
 
@@ -342,9 +345,9 @@ fn run(
                 let current = windows
                     .iter()
                     .find(|w| w.handle == handle)
-                    .and_then(|w| is_studio(&w.process));
+                    .and_then(is_studio);
                 if current.is_some_and(|c| c != wanted)
-                    && windows.iter().any(|w| is_studio(&w.process) == Some(wanted))
+                    && windows.iter().any(|w| is_studio(w) == Some(wanted))
                 {
                     stopped = false;
                     break;
