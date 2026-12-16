@@ -200,6 +200,11 @@ fn notify(title: impl Into<String>, detail: impl Into<String>) {
     let _ = slint::invoke_from_event_loop(move || with_state(|state| state.toast(title, detail)));
 }
 
+fn copy_link(url: &str) {
+    let _ = clipboard_win::set_clipboard_string(url);
+    notify("Link copied", url.trim_start_matches("https://"));
+}
+
 fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let meta = Meta {
@@ -213,6 +218,10 @@ fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
     let Ok(bytes) = std::fs::metadata(path).map(|m| m.len()) else {
         return notify("Upload failed", "Could not read the clip");
     };
+    if let Some(url) = cloud::link(path, bytes, domain) {
+        return copy_link(&url);
+    }
+    let size = bytes;
     let duration = File::open(path)
         .ok()
         .and_then(|mut file| azul_mux::Mp4Reader::open(&mut file).ok())
@@ -246,9 +255,8 @@ fn post_file(path: &Path, domain: &str, fps: f64, height: u32) {
     }
     match result {
         Ok(url) => {
-            let _ = clipboard_win::set_clipboard_string(&url);
-            notify("Link copied", url.trim_start_matches("https://"));
-            if let Err(e) = cloud::record(&clip, &url) {
+            copy_link(&url);
+            if let Err(e) = cloud::record(&clip, &url, size) {
                 log::warn!("posted clip not recorded: {e:#}");
             }
             let _ = slint::invoke_from_event_loop(|| with_state(State::rescan));
