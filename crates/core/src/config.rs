@@ -1246,15 +1246,15 @@ pub const SUPPORTED_GAMES: &[Game] = &[
         studio: true,
     },
     Game {
-        process: "houdinifx.exe",
-        name: "Houdini",
-        art: "houdini",
-        studio: true,
-    },
-    Game {
         process: "3dsmax.exe",
         name: "3ds Max",
         art: "3dsmax",
+        studio: true,
+    },
+    Game {
+        process: "Fusion360.exe",
+        name: "Autodesk Fusion",
+        art: "autodeskfusion",
         studio: true,
     },
     Game {
@@ -1267,18 +1267,6 @@ pub const SUPPORTED_GAMES: &[Game] = &[
         process: "Cinema 4D.exe",
         name: "Cinema 4D",
         art: "cinema4d",
-        studio: true,
-    },
-    Game {
-        process: "Adobe Substance 3D Painter.exe",
-        name: "Substance 3D Painter",
-        art: "substancepainter",
-        studio: true,
-    },
-    Game {
-        process: "Adobe Substance 3D Designer.exe",
-        name: "Substance 3D Designer",
-        art: "substancedesigner",
         studio: true,
     },
     Game {
@@ -1336,18 +1324,6 @@ pub const SUPPORTED_GAMES: &[Game] = &[
         studio: true,
     },
     Game {
-        process: "MagicaVoxel.exe",
-        name: "MagicaVoxel",
-        art: "magicavoxel",
-        studio: true,
-    },
-    Game {
-        process: "toolbag.exe",
-        name: "Marmoset Toolbag",
-        art: "marmosettoolbag",
-        studio: true,
-    },
-    Game {
         process: "CLIPStudioPaint.exe",
         name: "Clip Studio Paint",
         art: "clipstudiopaint",
@@ -1357,12 +1333,6 @@ pub const SUPPORTED_GAMES: &[Game] = &[
         process: "inkscape.exe",
         name: "Inkscape",
         art: "inkscape",
-        studio: true,
-    },
-    Game {
-        process: "audacity.exe",
-        name: "Audacity",
-        art: "audacity",
         studio: true,
     },
     Game {
