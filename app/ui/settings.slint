@@ -423,8 +423,9 @@ export component SettingsPage inherits Rectangle {
     init => {
         SettingsState.select-section(0);
     }
+    property <length> left: max(48px, (root.width - 1008px) / 2);
     VerticalLayout {
-        x: 48px;
+        x: root.left;
         y: 88px;
         width: 200px;
         spacing: 4px;
@@ -452,7 +453,7 @@ export component SettingsPage inherits Rectangle {
         }
     }
     Flickable {
-        x: 296px;
+        x: root.left + 248px;
         y: 88px;
         width: 760px;
         height: root.height - 88px;
