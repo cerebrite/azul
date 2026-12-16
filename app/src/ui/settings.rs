@@ -231,10 +231,7 @@ fn rate_index(config: &Config) -> usize {
 
 fn audio_rows(config: &Config) -> Vec<SettingsRow> {
     let audio = &config.audio;
-    let mut rows = vec![
-        toggle("Audio", "audio.enabled", audio.enabled),
-        toggle("Capture microphone", "audio.microphone", audio.microphone),
-    ];
+    let mut rows = Vec::new();
     if audio.microphone {
         for (i, track) in audio.tracks.iter().enumerate() {
             if let AudioSource::Microphone { device } = &track.source {
@@ -259,6 +256,7 @@ fn audio_rows(config: &Config) -> Vec<SettingsRow> {
             }
         }
     }
+    rows.push(toggle("Capture microphone", "audio.microphone", audio.microphone));
     if config.capture.mode == CaptureMode::Game {
         rows.push(toggle("Capture Discord audio", "audio.discord", audio.discord));
     }
@@ -357,19 +355,19 @@ fn cards(config: &Config, section: i32) -> Vec<Vec<SettingsRow>> {
                 rows,
                 audio_rows(config),
                 vec![
-                    input("Clip length", "buffer.clip", text_value(config, "buffer.clip"), "s", false),
+                    input("Clip length", "buffer.clip", text_value(config, "buffer.clip"), "seconds", false),
                     input(
                         "After press",
                         "buffer.after",
                         text_value(config, "buffer.after"),
-                        "s",
+                        "seconds",
                         false,
                     ),
                     input(
                         "Memory ceiling",
                         "buffer.memory",
                         text_value(config, "buffer.memory"),
-                        "MB",
+                        "megabytes",
                         false,
                     ),
                 ],

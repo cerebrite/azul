@@ -120,6 +120,15 @@ component Field inherits Rectangle {
             input.focus();
         }
     }
+    if root.unit != "": Text {
+        x: (root.width - self.width) / 2;
+        y: 0px;
+        height: root.height;
+        text: root.unit;
+        font-size: 14px;
+        color: Palette.i400;
+        vertical-alignment: center;
+    }
     HorizontalLayout {
         padding-left: 12px;
         padding-right: root.browsable ? 0px : 12px;
@@ -140,12 +149,6 @@ component Field inherits Rectangle {
                     root.text = root.commit(self.text);
                 }
             }
-        }
-        if root.unit != "": Text {
-            text: root.unit;
-            font-size: 14px;
-            color: Palette.i400;
-            vertical-alignment: center;
         }
         if root.browsable: Rectangle {
             width: 36px;
