@@ -5,6 +5,7 @@
 //! registration, and no copy through system memory.
 
 mod config;
+mod mft;
 
 pub use config::{Codec, EncoderConfig, Multipass, Preset, RateControl, Tuning, VideoSignal};
 
@@ -33,6 +34,68 @@ pub struct Packet {
     pub is_keyframe: bool,
 }
 
+pub struct Encoder(Backend);
+
+enum Backend {
+    Nvenc(Box<Nvenc>),
+    Mft(Box<mft::Mft>),
+}
+
+impl Encoder {
+    pub fn new(
+        device: &ID3D11Device,
+        config: EncoderConfig,
+        input_textures: &[ID3D11Texture2D],
+    ) -> Result<Self> {
+        Ok(Self(if mft::is_amd(device)? {
+            Backend::Mft(Box::new(mft::Mft::new(device, config, input_textures)?))
+        } else {
+            Backend::Nvenc(Box::new(Nvenc::new(device, config, input_textures)?))
+        }))
+    }
+
+    /// The SPS/PPS (or VPS/SPS/PPS) bytes, as Annex B. A muxer needs these to
+    /// describe the track.
+    pub fn sequence_header(&self) -> &[u8] {
+        match &self.0 {
+            Backend::Nvenc(e) => e.sequence_header(),
+            Backend::Mft(e) => e.sequence_header(),
+        }
+    }
+
+    pub fn config(&self) -> &EncoderConfig {
+        match &self.0 {
+            Backend::Nvenc(e) => e.config(),
+            Backend::Mft(e) => e.config(),
+        }
+    }
+
+    /// Submits the surface at `surface_index` for encoding.
+    ///
+    /// Returns whatever packets the encoder was able to emit, which may be none
+    /// (when frames are queued for reordering) or several.
+    pub fn encode(
+        &mut self,
+        surface_index: usize,
+        pts: i64,
+        force_keyframe: bool,
+    ) -> Result<Vec<Packet>> {
+        match &mut self.0 {
+            Backend::Nvenc(e) => e.encode(surface_index, pts, force_keyframe),
+            Backend::Mft(e) => e.encode(surface_index, pts, force_keyframe),
+        }
+    }
+
+    /// Flushes the encoder and returns any remaining packets. The encoder
+    /// cannot be used for further frames afterwards.
+    pub fn finish(&mut self) -> Result<Vec<Packet>> {
+        match &mut self.0 {
+            Backend::Nvenc(e) => e.finish(),
+            Backend::Mft(e) => e.finish(),
+        }
+    }
+}
+
 /// A registered input surface, paired with the bitstream buffer used for the
 /// frame submitted through it.
 struct InputSurface {
@@ -47,7 +110,7 @@ struct InFlight {
     output: sys::NV_ENC_OUTPUT_PTR,
 }
 
-pub struct Encoder {
+struct Nvenc {
     nvenc: sys::NvEnc,
     encoder: sys::EncoderHandle,
     config: EncoderConfig,
@@ -65,9 +128,9 @@ pub struct Encoder {
 
 // SAFETY: the encoder handle is only touched through `&mut self`, and the
 // underlying NVENC session is not thread-affine.
-unsafe impl Send for Encoder {}
+unsafe impl Send for Nvenc {}
 
-impl Encoder {
+impl Nvenc {
     /// Opens an encoder session on `device` and registers `input_textures` as
     /// the surfaces frames will be submitted through.
     ///
@@ -618,7 +681,7 @@ impl Encoder {
     }
 }
 
-impl Drop for Encoder {
+impl Drop for Nvenc {
     fn drop(&mut self) {
         // Order matters: unmap before unregistering, and destroy buffers before
         // the session that owns them.

@@ -575,6 +575,8 @@ impl Pipeline {
             * self.encoder_config.fps_numerator as i64
             / 10_000_000)
             .max(self.frame_index + 1);
+        let frame_100ns = 10_000_000 * self.encoder_config.fps_denominator as i64
+            / self.encoder_config.fps_numerator as i64;
         let mut bytes = 0;
         for packet in self
             .encoder
@@ -598,7 +600,7 @@ impl Pipeline {
                 pts: packet.pts,
                 dts: packet.dts,
                 is_keyframe: packet.is_keyframe,
-                wall_100ns,
+                wall_100ns: wall_100ns - (self.frame_index - packet.pts) * frame_100ns,
             });
         }
 
