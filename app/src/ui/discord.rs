@@ -82,6 +82,13 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+fn art(game: &'static Game) -> String {
+    match game.art {
+        "roblox" | "deadbydaylight" | "robloxstudio" | "cyberpunk2077" => game.art.into(),
+        art => format!("{SITE}/rpc/{art}.png"),
+    }
+}
+
 fn activity(game: &'static Game, since: i64) -> Activity<'static> {
     Activity::new()
         .name(format!("{} with Azul", game.name))
@@ -90,7 +97,7 @@ fn activity(game: &'static Game, since: i64) -> Activity<'static> {
         .timestamps(Timestamps::new().start(since))
         .assets(
             Assets::new()
-                .large_image(game.art)
+                .large_image(art(game))
                 .large_text(game.name)
                 .small_image("logo")
                 .small_text("Azul")
