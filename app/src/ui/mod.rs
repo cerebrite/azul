@@ -182,7 +182,12 @@ impl State {
 
     pub fn quit(&mut self) -> ! {
         if let Some(mut recorder) = self.recorder.take() {
-            recorder.stop();
+            let (done, stopped) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                recorder.stop();
+                let _ = done.send(());
+            });
+            let _ = stopped.recv_timeout(std::time::Duration::from_secs(3));
         }
         unsafe {
             let _ = windows::Win32::System::Threading::TerminateProcess(
