@@ -24,11 +24,19 @@ impl Presence {
                 let mut client = DiscordIpcClient::new(CLIENT_ID);
                 let (mut connected, mut dirty) = (false, false);
                 let (mut game, mut since) = (None::<&'static Game>, 0);
+                let (mut last, mut gone) = (None, 0);
                 loop {
                     match receiver.recv_timeout(Duration::from_secs(15)) {
                         Ok(next) => {
-                            if next.map(|g| g.process) != game.map(|g| g.process) {
-                                since = now();
+                            match next {
+                                Some(g) => {
+                                    if last != Some(g.process) || (game.is_none() && now() - gone > 60) {
+                                        since = now();
+                                    }
+                                    last = Some(g.process);
+                                }
+                                None if game.is_some() => gone = now(),
+                                None => {}
                             }
                             game = next;
                             dirty = true;
